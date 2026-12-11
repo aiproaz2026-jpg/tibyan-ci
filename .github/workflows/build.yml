@@ -376,17 +376,6 @@ jobs:
             test/mushaf_semantics_test.dart 2>&1 | tee test-gate.log
 
       # كل المستودع: معلومة بس، مش بوابة.
-      - name: Full test suite (informational)
-        working-directory: src
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          flutter test --reporter expanded 2>&1 | tee test-all.log || true
-          echo "--- last line"
-          tail -3 test-all.log || true
-          echo "--- failing tests (first 20)"
-          grep -E '\[E\]' test-all.log | head -20 || true
-
       - name: Build release APKs, one file per ABI (arm64 = delivery, x64 = emulator only)
         working-directory: src
         run: |
@@ -690,6 +679,17 @@ jobs:
             src/hadith-inventory-*.tsv
           if-no-files-found: error
           retention-days: 30
+
+      - name: Full test suite (informational)
+        working-directory: src
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          flutter test --reporter expanded 2>&1 | tee test-all.log || true
+          echo "--- last line"
+          tail -3 test-all.log || true
+          echo "--- failing tests (first 20)"
+          grep -E '\[E\]' test-all.log | head -20 || true
 
   smoke-test:
     needs: build-apk
