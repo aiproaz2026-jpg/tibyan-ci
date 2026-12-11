@@ -52,6 +52,9 @@ jobs:
           mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
           ls src | head -20
           test -f src/pubspec.yaml
+          # لقطة بأصول الريبو نفسه قبل أي طبقة، عشان نعرف بالأرقام إيه اللي بتيجي من بره
+          ( cd src && find assets -type f | sort ) > assets-from-repo.txt
+          echo "asset files carried by the source tree: $(wc -l < assets-from-repo.txt)"
 
       - name: Pull the private build assets
         working-directory: src
@@ -200,6 +203,47 @@ jobs:
           echo "mushaf_page_fit.json: $(stat -c%s "$F") bytes  sha256 $(sha256sum "$F" | cut -d' ' -f1)"
           python3 -c "import json;d=json.load(open('assets/data/mushaf_page_fit.json'));print('manifest pages:',len(d));print('page 1:',d['1'])"
 
+      # التلات ملفات دي بتيجي من طبقة tar الأصول مش من زيب الكود، وبقى ليها مصدرين
+      # بعد ما اتتبعت في الريبو. مصدرين لملف واحد هو نفس الفئة اللي ضيّعت صور قبل كده،
+      # فالبوابة دي بتتحقق منهم بالحجم والهاش في الشجرة وجوه الـAPK.
+      - name: Verify the shared data files (positions, ayah map, juz table)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          python3 - "$APK" <<'PY'
+          import hashlib, os, sys, zipfile
+          WANT = {
+              'aya_positions.json':    (373701, '770152631fa27513310a250f800487e26eff34143b9b7684a3460af8d66f7305'),
+              'mushaf_ayah_pos.json':  (198002, '629c164172188261059d86c08e71a398394c2a386846407257aec6309cec0f49'),
+              'page_juz_hizb.json':    (56507,  '052d41bd4fae498b9cd9b1e22f24952304ff52ae73cb6a49ecde46cba88e1a97'),
+          }
+          z = zipfile.ZipFile(sys.argv[1])
+          bad = []
+          for name, (want_bytes, want_sha) in WANT.items():
+              tree = f'assets/data/{name}'
+              apk = f'assets/flutter_assets/assets/data/{name}'
+              for where, path in (('tree', tree), ('APK', apk)):
+                  if where == 'tree':
+                      if not os.path.exists(path):
+                          bad.append(f'{path} is missing from the source tree'); print(f'  {where} {name}: MISSING'); continue
+                      data = open(path, 'rb').read()
+                  else:
+                      try:
+                          data = z.read(path)
+                      except KeyError:
+                          bad.append(f'{path} is missing from the APK'); print(f'  {where} {name}: MISSING'); continue
+                  got = hashlib.sha256(data).hexdigest()
+                  ok = (len(data) == want_bytes and got == want_sha)
+                  print(f'  {where} {name}: {len(data)} bytes sha256 {got} -> ' + ('OK' if ok else f'WRONG (expected {want_bytes} / {want_sha})'))
+                  if not ok:
+                      bad.append(f'{path} does not match the approved bytes/hash')
+          if bad:
+              for b in bad: print('::error::' + b)
+              sys.exit(1)
+          print('the three shared data files match in the tree and inside the APK')
+          PY
+
       # بوابة التيستات: القايمة المحددة بس هي اللي بتوقف البناء.
       - name: Test gate (blocking)
         working-directory: src
@@ -322,6 +366,12 @@ jobs:
                           print(f'  {k} =', f'{len(v)} entries' if isinstance(v, list) else v)
           PY
           wc -l apk-inventory-*.tsv hadith-inventory-*.tsv
+          echo "--- where the assets come from"
+          find assets -type f | sort > assets-after-layers.txt
+          echo "asset files carried by the source tree (repo):  $(wc -l < assets-from-repo.txt)"
+          echo "asset files present after the layers:          $(wc -l < assets-after-layers.txt)"
+          echo "added only by the tar layer:                   $(comm -13 assets-from-repo.txt assets-after-layers.txt | wc -l)"
+          echo "present in both (tar overwrites repo copy):    $(comm -12 assets-from-repo.txt assets-after-layers.txt | wc -l)"
 
       # حزمة الحديث: البوابة بتتحقق من علامة v15 (space_before_punct) + 47 ملف
       # + 15 كتاب + 81637 سجل، وهاش كل كتاب مشحون بعد فك الضغط مطابق للمانيفست.
