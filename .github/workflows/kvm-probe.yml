@@ -1,0 +1,36 @@
+name: KVM probe (can this runner run an x86_64 emulator at all)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: What the runner gives us
+        run: |
+          set +e
+          echo "=== id"; id
+          echo "=== groups"; groups
+          echo "=== /dev/kvm"; ls -l /dev/kvm; echo "ls exit=$?"
+          echo "=== kvm group line"; grep kvm /etc/group
+          echo "=== nested virt flag"; grep -c -E 'vmx|svm' /proc/cpuinfo
+          echo "=== try to open /dev/kvm"; python3 - <<'PY'
+          import os
+          try:
+              fd = os.open('/dev/kvm', os.O_RDWR)
+              print('opened /dev/kvm ok')
+              os.close(fd)
+          except Exception as e:
+              print('cannot open /dev/kvm:', e)
+          PY
+          echo "=== try chmod"
+          sudo chmod 666 /dev/kvm && echo "chmod ok" || echo "chmod failed"
+          ls -l /dev/kvm
+          echo "=== emulator accel check"
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          "$SDK/emulator/emulator" -accel-check || true
