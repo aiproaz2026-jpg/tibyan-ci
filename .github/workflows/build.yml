@@ -368,6 +368,7 @@ jobs:
           if d.get('total_records') != 81637:
               problems.append(f'total_records is {d.get("total_records")}, expected 81637')
           ok = 0
+          h_dec = {}
           for b in books:
               name = b['key'] + '.json'
               entry = f'assets/flutter_assets/assets/hadith/{name}.gz'
@@ -377,6 +378,7 @@ jobs:
                   problems.append(f'{entry} is missing from the APK')
                   continue
               got = hashlib.sha256(data).hexdigest()
+              h_dec[name] = got
               want = files.get(name, {}).get('sha256')
               want_bytes = files.get(name, {}).get('bytes')
               good = (got == want and len(data) == want_bytes)
@@ -385,6 +387,18 @@ jobs:
               if not good:
                   problems.append(f'{name} does not match the manifest')
           print(f'books matching the manifest: {ok}/{len(books)}')
+          # البصمة المركّبة اللي المدقق بيستخدمها: اسم الملف + ':' + هاش المحتوى بعد فك
+          # الضغط، مرتّبين بالاسم، متوصّلين بـ'\n'، من غير سطر جديد في الآخر.
+          composite = hashlib.sha256(
+              '\n'.join(f'{n}:{h_dec[n]}' for n in sorted(h_dec)).encode()
+          ).hexdigest()
+          print('composite fingerprint (15 books, sorted name:sha256):', composite)
+          print('expected v15:', 'a99ef16346628a6d20239486d961292ace61a22f69ee8ba50411e75a62a9bc13')
+          print('known v13:   ', '3ee0bcfa34baf5bce6b013ba31a6972716606f1ea51686597caad9ad2154d21b')
+          if composite == '3ee0bcfa34baf5bce6b013ba31a6972716606f1ea51686597caad9ad2154d21b':
+              problems.append('the shipped hadith pack is v13, not v15')
+          elif composite != 'a99ef16346628a6d20239486d961292ace61a22f69ee8ba50411e75a62a9bc13':
+              problems.append(f'the composite fingerprint {composite} is neither v15 nor v13')
           if problems:
               for p in problems:
                   print('::error::' + p)
