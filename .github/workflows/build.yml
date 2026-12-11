@@ -508,8 +508,12 @@ jobs:
           echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" --force 2>&1 | tee avd.log || { echo "::error::avdmanager create failed"; tail -30 avd.log; exit 1; }
           test -f "$ANDROID_AVD_HOME/ci34.ini" || { echo "::error::ci34.ini is not where the emulator looks ($ANDROID_AVD_HOME)"; ls -la "$ANDROID_AVD_HOME" || true; find "$HOME" /root -name 'ci34.ini' 2>/dev/null | head; exit 1; }
           emulator -list-avds | tee -a avd.log
+          echo "[$(date -u +%H:%M:%S)] opening /dev/kvm for the runner user"
+          ls -l /dev/kvm || true
+          sudo chmod 666 /dev/kvm || echo "::warning::could not open /dev/kvm permissions"
+          ls -l /dev/kvm || true
           echo "[$(date -u +%H:%M:%S)] creating the AVD with a larger data partition"
-          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 8192 > emulator.log 2>&1 &
+          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 8192 > emulator.log 2>&1 &
           echo "[$(date -u +%H:%M:%S)] waiting for the device to appear"
           timeout 300 adb wait-for-device || { echo "::error::adb never saw a device"; tail -60 emulator.log; exit 1; }
           echo "[$(date -u +%H:%M:%S)] device up, waiting for boot_completed"
