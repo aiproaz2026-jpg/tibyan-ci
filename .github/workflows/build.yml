@@ -1,0 +1,200 @@
+name: Build + smoke test (public runner, private source)
+
+on:
+  workflow_dispatch:
+    inputs:
+      assets_tag:
+        description: 'Release tag on the private repo that holds tibyan-assets.tar.gz and signing.tar.gz'
+        required: false
+        default: 'assets-v1'
+      record_seconds:
+        description: 'How long the emulator screen recording should run'
+        required: false
+        default: '30'
+
+permissions:
+  contents: read
+
+env:
+  PRIVATE_REPO: aiproaz2026-jpg/tibyan-app
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+    steps:
+      - name: Pull the private source tree
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::PRIVATE_REPO_TOKEN secret is not set"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${PRIVATE_REPO}/tarball/main" -o src.tar.gz
+          mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
+          ls src | head -20
+          test -f src/pubspec.yaml
+
+      - name: Pull the private build assets
+        working-directory: src
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${ASSETS_TAG}" -o release.json
+          python3 -c "import json;d=json.load(open('release.json'));print('release:',d.get('tag_name'));print('\n'.join(sorted(a['name'] for a in d.get('assets',[]))))"
+          for f in tibyan-assets.tar.gz signing.tar.gz; do
+            id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))")
+            test -n "$id" || { echo "::error::asset $f missing on tag ${ASSETS_TAG}"; exit 1; }
+            curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
+            ls -l "$f"
+            tar xzf "$f" -C .
+          done
+          echo "asset files: $(find assets -type f | wc -l)"
+          du -sh assets
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Gradle memory for CI
+        working-directory: src
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path('android/gradle.properties')
+          s = p.read_text(encoding='utf-8')
+          s = re.sub(r'^org\.gradle\.jvmargs=.*$', 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseSerialGC', s, flags=re.M)
+          s = re.sub(r'^org\.gradle\.daemon=.*$', 'org.gradle.daemon=false', s, flags=re.M)
+          s = re.sub(r'^org\.gradle\.workers\.max=.*$', 'org.gradle.workers.max=4', s, flags=re.M)
+          p.write_text(s, encoding='utf-8')
+          print(s)
+          PY
+
+      - name: Signing setup
+        working-directory: src
+        run: |
+          set -euo pipefail
+          if [ -f android/key.properties ] && ls android/app/*.jks >/dev/null 2>&1; then
+            echo "using the project signing material"
+          else
+            echo "::warning::no signing material, generating a throwaway keystore"
+            keytool -genkeypair -v -keystore android/app/release.jks -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10950 -alias tibyan -storepass ci-throwaway -keypass ci-throwaway -dname "CN=CI" >/dev/null 2>&1
+            { echo "storePassword=ci-throwaway"; echo "keyPassword=ci-throwaway"; echo "keyAlias=tibyan"; echo "storeFile=app/release.jks"; } > android/key.properties
+          fi
+
+      - name: Dependencies
+        working-directory: src
+        run: flutter pub get
+
+      - name: Build release APK (arm64 + x64)
+        working-directory: src
+        run: flutter build apk --release --target-platform android-arm64,android-x64
+
+      - name: Check the APK carries its assets
+        working-directory: src
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          ls -lh "$APK"
+          unzip -l "$APK" > apk-list.txt
+          total=$(grep -c 'assets/flutter_assets/assets/' apk-list.txt || true)
+          pages=$(grep -c 'assets/flutter_assets/assets/mushaf/pages/' apk-list.txt || true)
+          fonts=$(grep -c 'assets/flutter_assets/assets/fonts/' apk-list.txt || true)
+          tafsir=$(grep -c 'assets/flutter_assets/assets/tafsir/' apk-list.txt || true)
+          echo "asset files: $total (pages $pages / fonts $fonts / tafsir $tafsir)"
+          if [ "$total" -lt 1000 ] || [ "$pages" -lt 100 ] || [ "$fonts" -lt 5 ] || [ "$tafsir" -lt 1 ]; then
+            echo "::error::APK missing assets"; exit 1
+          fi
+          sha256sum "$APK" | tee apk-sha256.txt
+          { echo "### APK"; echo "- size: $(du -h "$APK" | cut -f1)"; echo "- bytes: $(stat -c%s "$APK")"; echo "- sha256: $(cut -d' ' -f1 apk-sha256.txt)"; echo "- assets in APK: $total (pages $pages / fonts $fonts / tafsir $tafsir)"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nibras-release
+          path: |
+            src/build/app/outputs/flutter-apk/app-release.apk
+            src/apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  smoke-test:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RECORD_SECONDS: ${{ inputs.record_seconds || '30' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nibras-release
+
+      - name: Boot emulator at 540x960, install, launch, record
+        run: |
+          set -euo pipefail
+          APK=app-release.apk
+          ls -l "$APK"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          yes | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1
+          echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" -d pixel_5 --force
+          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 > emulator.log 2>&1 &
+          adb wait-for-device
+          timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          adb shell wm size 540x960
+          adb shell wm density 240
+          adb shell settings put global window_animation_scale 1
+          adb shell input keyevent 82 || true
+          adb install -r -t "$APK" | tee install.log
+          PKG=$(aapt dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$(aapt dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "package=$PKG activity=$ACT" | tee launch-target.txt
+          adb logcat -c
+          adb shell am start -W -n "$PKG/$ACT" | tee start.log
+          sleep 25
+          adb exec-out screencap -p > shot-01-home.png
+          adb shell pidof "$PKG" | tee pid.txt || true
+          adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "$RECORD_SECONDS" /sdcard/demo.mp4 > record.log 2>&1 &
+          sleep 2
+          adb exec-out screencap -p > shot-02.png
+          for x in 54 162 270 378 486; do adb shell input tap $x 930; sleep 3; adb exec-out screencap -p > "shot-tab-$x.png"; done
+          adb shell input tap 54 930; sleep 2
+          adb shell input tap 270 420; sleep 4; adb exec-out screencap -p > shot-03-open.png
+          adb shell input keyevent 4; sleep 2
+          adb shell input keyevent 4; sleep 1
+          adb exec-out screencap -p > shot-04-back.png
+          wait || true
+          adb pull /sdcard/demo.mp4 demo.mp4 || true
+          ls -l demo.mp4 || true
+          adb logcat -d > logcat.txt
+          grep -iE "FATAL EXCEPTION|E/AndroidRuntime|E/flutter|ANR in" logcat.txt | head -40 || true
+          test -s pid.txt || { echo "::error::app process not running"; exit 1; }
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-evidence
+          path: |
+            demo.mp4
+            shot-*.png
+            logcat.txt
+            start.log
+            install.log
+            launch-target.txt
+            pid.txt
+            emulator.log
+          if-no-files-found: warn
+          retention-days: 30
