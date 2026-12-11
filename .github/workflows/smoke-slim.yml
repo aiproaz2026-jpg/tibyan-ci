@@ -1,0 +1,197 @@
+name: Slim smoke (code only, heavy mushaf assets stripped)
+
+# نسخة smoke مصغّرة: نفس الكود بالظبط، بس من غير أصول المصحف الكبيرة (صفحات/سطور/HD)
+# وغيرها من الأصول الثقيلة. الغرض الوحيد: نتأكد إن التطبيق بيفتح ويعرض أول شاشة.
+# الأصول الكبيرة متحققة ببوابات منفصلة في build.yml (604 صفحة، 10915 مرجع، هاش
+# المانيڤست، هاش حزمة الحديث، raw/azan). الصورة اللي بتطلع من هنا مش صورة الـAPK النهائي.
+
+on:
+  workflow_dispatch:
+    inputs:
+      assets_tag:
+        description: 'Release tag on the private repo that holds tibyan-assets.tar.gz and signing.tar.gz'
+        required: false
+        default: 'assets-v1'
+      record_seconds:
+        description: 'How long the emulator screen recording should run'
+        required: false
+        default: '20'
+
+permissions:
+  contents: read
+
+env:
+  PRIVATE_REPO: aiproaz2026-jpg/tibyan-app
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  slim-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
+      RECORD_SECONDS: ${{ inputs.record_seconds || '20' }}
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+    steps:
+      - name: Record the private source commit being built
+        run: |
+          set -euo pipefail
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${PRIVATE_REPO}/commits/main" -o commit.json
+          python3 -c "import json;d=json.load(open('commit.json'));print('source_sha=' + d['sha']);print('source_msg=' + d['commit']['message'].splitlines()[0])" | tee source-commit.txt
+
+      - name: Pull the private source tree
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${PRIVATE_REPO}/tarball/main" -o src.tar.gz
+          mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
+          test -f src/pubspec.yaml
+
+      - name: Pull the build assets and the signing material
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${ASSETS_TAG}" -o release.json
+          for f in tibyan-assets.tar.gz signing.tar.gz; do
+            id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))")
+            test -n "$id" || { echo "::error::asset $f missing on tag ${ASSETS_TAG}"; exit 1; }
+            curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
+            ls -l "$f"
+          done
+          tar xzf tibyan-assets.tar.gz -C src
+          tar xzf signing.tar.gz -C src
+
+      - name: Strip the heavy assets (keep every declared directory non-empty)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          before=$(du -sm assets | cut -f1)
+          strip() {
+            d="$1"
+            [ -d "$d" ] || return 0
+            keep=$(find "$d" -type f | sort | head -1)
+            [ -n "$keep" ] || return 0
+            find "$d" -type f ! -path "$keep" -delete
+          }
+          strip assets/mushaf/pages
+          strip assets/mushaf/pages_hd
+          strip assets/mushaf/lines
+          strip assets/mushaf_backup
+          strip assets/tafsir
+          strip assets/hadith
+          strip assets/stories-kids
+          strip assets/video
+          strip assets/translations
+          echo "assets before: ${before} MB, after: $(du -sm assets | cut -f1) MB"
+          du -sm assets/* | sort -rn | head -8
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Gradle memory for CI
+        run: echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g" >> "$GITHUB_ENV"
+
+      - name: Signing setup
+        working-directory: src
+        run: |
+          set -euo pipefail
+          if [ -f android/key.properties ] && ls android/app/*.jks >/dev/null 2>&1; then
+            echo "using the project signing material"
+          else
+            keytool -genkeypair -v -keystore android/app/release.jks -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10950 -alias tibyan -storepass ci-throwaway -keypass ci-throwaway -dname "CN=CI" >/dev/null 2>&1
+            { echo "storePassword=ci-throwaway"; echo "keyPassword=ci-throwaway"; echo "keyAlias=tibyan"; echo "storeFile=app/release.jks"; } > android/key.properties
+          fi
+
+      - name: Dependencies
+        working-directory: src
+        run: flutter pub get
+
+      - name: Build the slim x86_64 APK
+        working-directory: src
+        run: |
+          set -euo pipefail
+          flutter build apk --release --target-platform android-x64 --dart-define=APP_VERSION=smoke
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          ls -l "$APK"
+          echo "slim APK: $(stat -c%s "$APK") bytes"
+          sha256sum "$APK" | tee apk-sha256.txt
+
+      - name: Boot emulator at 540x960, install, launch, record
+        run: |
+          set -euo pipefail
+          FOUND=$(find "$PWD" -name 'app-x86_64-release.apk' -type f | head -1)
+          [ -n "$FOUND" ] || FOUND=$(find "$PWD" -name '*.apk' -type f | head -1)
+          test -n "$FOUND" || { echo "::error::no APK found after the artifact download"; find . -maxdepth 4 -name '*.apk' -o -maxdepth 3 -type d | head -30; exit 1; }
+          echo "artifact APK: $FOUND"
+          cp "$FOUND" app-release.apk
+          APK=app-release.apk
+          ls -l "$APK"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          # `yes |` بيموت بـSIGPIPE (141) لما sdkmanager يخلص، وpipefail بيوقف الخطوة كلها.
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          printf 'y\n%.0s' $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || { echo "::error::sdkmanager --install failed"; tail -40 sdk.log; exit 1; }
+          echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" -d pixel_5 --force
+          echo "[$(date -u +%H:%M:%S)] creating the AVD with a larger data partition"
+          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 8192 > emulator.log 2>&1 &
+          echo "[$(date -u +%H:%M:%S)] waiting for the device to appear"
+          timeout 300 adb wait-for-device || { echo "::error::adb never saw a device"; tail -60 emulator.log; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] device up, waiting for boot_completed"
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done' || { echo "::error::the emulator never finished booting"; tail -60 emulator.log; adb devices -l || true; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] boot completed"
+          adb exec-out screencap -p > shot-00-boot.png || true
+          adb shell wm size 540x960
+          adb shell wm density 240
+          adb shell settings put global window_animation_scale 1
+          adb shell input keyevent 82 || true
+          echo "[$(date -u +%H:%M:%S)] installing the APK ($(stat -c%s "$APK") bytes)"
+          timeout 900 adb install -r -t --no-streaming "$APK" 2>&1 | tee install.log || { echo "::error::adb install failed"; adb shell df -h /data || true; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] installed"
+          PKG=$(aapt dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$(aapt dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "package=$PKG activity=$ACT" | tee launch-target.txt
+          adb logcat -c
+          echo "[$(date -u +%H:%M:%S)] launching $PKG/$ACT"
+          timeout 300 adb shell am start -W -n "$PKG/$ACT" 2>&1 | tee start.log || { echo "::error::am start failed"; adb logcat -d | grep -iE 'FATAL|AndroidRuntime|E/flutter' | head -40 || true; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] launched"
+          sleep 25
+          adb exec-out screencap -p > shot-01-home.png
+          adb shell pidof "$PKG" | tee pid.txt || true
+          adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "$RECORD_SECONDS" /sdcard/demo.mp4 > record.log 2>&1 &
+          sleep 2
+          adb exec-out screencap -p > shot-02.png
+          sleep 6
+          adb exec-out screencap -p > shot-03-still.png
+          wait || true
+          adb pull /sdcard/demo.mp4 demo.mp4 || true
+          ls -l demo.mp4 || true
+          adb logcat -d > logcat.txt
+          grep -iE "FATAL EXCEPTION|E/AndroidRuntime|E/flutter|ANR in" logcat.txt | head -40 || true
+          test -s pid.txt || { echo "::error::app process not running"; exit 1; }
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slim-smoke-evidence
+          path: |
+            demo.mp4
+            shot-*.png
+            logcat.txt
+            start.log
+            install.log
+            launch-target.txt
+            pid.txt
+            emulator.log
+            source-commit.txt
+          if-no-files-found: warn
+          retention-days: 30
