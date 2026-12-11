@@ -11,6 +11,14 @@ on:
         description: 'How long the emulator screen recording should run'
         required: false
         default: '30'
+      extra_assets_name:
+        description: 'Optional release asset (zip) unpacked OVER the tree after tibyan-assets.tar.gz'
+        required: false
+        default: ''
+      target_platform:
+        description: 'value passed to flutter build --target-platform'
+        required: false
+        default: 'android-arm64,android-x64'
 
 permissions:
   contents: read
@@ -25,8 +33,16 @@ jobs:
     timeout-minutes: 75
     env:
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
+      EXTRA_ASSETS: ${{ inputs.extra_assets_name || '' }}
+      TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
+      - name: Record the private source commit being built
+        run: |
+          set -euo pipefail
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${PRIVATE_REPO}/commits/main" -o commit.json
+          python3 -c "import json;d=json.load(open('commit.json'));print('source_sha=' + d['sha']);print('source_msg=' + d['commit']['message'].splitlines()[0])" | tee source-commit.txt
+
       - name: Pull the private source tree
         run: |
           set -euo pipefail
@@ -52,6 +68,20 @@ jobs:
             tar xzf "$f" -C .
           done
           echo "asset files: $(find assets -type f | wc -l)"
+          du -sh assets
+
+      - name: Layer extra assets on top (optional)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          if [ -z "${EXTRA_ASSETS}" ]; then echo "no extra assets layer requested"; exit 0; fi
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS}'),''))")
+          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS} missing on tag ${ASSETS_TAG}"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets.zip
+          ls -l extra-assets.zip
+          unzip -o extra-assets.zip -d .
+          echo "after layer: $(find assets -type f | wc -l) files"
           du -sh assets
 
       - name: Java 17
@@ -97,9 +127,17 @@ jobs:
         working-directory: src
         run: flutter pub get
 
+      # أي خطأ تحليل بيوقف البناء. التحذيرات والمعلومات مش بتوقف.
+      - name: Analyze
+        working-directory: src
+        run: |
+          set -o pipefail
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log
+          echo "analyze ok"
+
       - name: Build release APK (arm64 + x64)
         working-directory: src
-        run: flutter build apk --release --target-platform android-arm64,android-x64
+        run: flutter build apk --release --target-platform "$TARGET_PLATFORM"
 
       - name: Check the APK carries its assets
         working-directory: src
