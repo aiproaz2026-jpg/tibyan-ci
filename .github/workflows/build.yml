@@ -90,6 +90,31 @@ jobs:
           done
           du -sh assets
 
+      # لازم نسخة kids_stories.json المعتمدة هي اللي تفوز بعد كل الطبقات.
+      - name: Verify the kids-stories layer is the approved copy
+        working-directory: src
+        run: |
+          set -euo pipefail
+          F=assets/stories-kids/kids_stories.json
+          test -f "$F" || { echo "::error::$F is missing after the layers"; exit 1; }
+          echo "--- $F"
+          sha256sum "$F"
+          echo "bytes: $(stat -c%s "$F")"
+          echo "--- ls assets/stories-kids/01/"
+          ls -l assets/stories-kids/01/ || true
+          echo "webp total: $(find assets/stories-kids -name '*.webp' | wc -l)"
+          echo "webp mentions in json: $(grep -c webp "$F" || true)"
+          echo "png total: $(find assets/stories-kids -name '*.png' | wc -l)"
+          GOT_SHA=$(sha256sum "$F" | cut -d' ' -f1)
+          GOT_BYTES=$(stat -c%s "$F")
+          if [ "$GOT_SHA" != "0977bb26587d1615656b21bb4f0af9ad76df2eeb1f9023fb28b0d5ff95397573" ] || [ "$GOT_BYTES" != "41039" ]; then
+            echo "::error::kids_stories.json is NOT the approved copy (sha=$GOT_SHA bytes=$GOT_BYTES)"; exit 1
+          fi
+          if [ "$(find assets/stories-kids -name '*.webp' | wc -l)" != "83" ]; then
+            echo "::error::webp count is not 83"; exit 1
+          fi
+          echo "kids-stories layer verified"
+
       - name: Java 17
         uses: actions/setup-java@v4
         with:
