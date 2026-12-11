@@ -69,13 +69,17 @@ adb shell settings put global animator_duration_scale 0 || true
 sleep 1
 adb shell am start -W -n "$PKG/$ACT" | tee start.log
 
-# لقطات البداية: أول ثانية/ثانيتين بعد الرسم هي شاشة السبلاش، وبعدها الشاشة الأولى.
-# من غيرها مفيش دليل على شاشة البداية، لأن اللقطة الافتراضية بتتاخد بعد ٣٠ ثانية.
-adb exec-out screencap -p > shot-00-splash-a.png || true
-sleep 1
-adb exec-out screencap -p > shot-00-splash-b.png || true
+# لقطات السبلاش: `am start -W` بيرجع بعد ما أول frame يترسم، فاللقطات بعده بتفوّت
+# شاشة البداية كلها. عشان كده بنعمل إقلاع بارد تاني بـ`am start` العادي (بيرجع فورًا)
+# وبنلقط على ٠٫٤ / ١٫٢ / ٢٫٥ ثانية.
+adb shell am force-stop "$PKG" || true
 sleep 2
-adb exec-out screencap -p > shot-00-splash-c.png || true
+echo "[$(date -u +%H:%M:%S)] cold start for the splash shots"
+adb shell am start -n "$PKG/$ACT" > /dev/null || true
+sleep 0.4; adb exec-out screencap -p > shot-00-splash-a.png || true
+sleep 0.8; adb exec-out screencap -p > shot-00-splash-b.png || true
+sleep 1.3; adb exec-out screencap -p > shot-00-splash-c.png || true
+sleep 3;   adb exec-out screencap -p > shot-00-splash-d.png || true
 
 adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "${RECORD_SECONDS:-45}" /sdcard/demo.mp4 > record.log 2>&1 &
 RECPID=$!
