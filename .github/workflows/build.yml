@@ -192,7 +192,17 @@ jobs:
         working-directory: src
         run: |
           set -o pipefail
-          flutter test test/update_wiring_test.dart test/webp_asset_test.dart test/build_assets_test.dart --reporter expanded 2>&1 | tee test-gate.log
+          flutter test --reporter expanded \
+            test/update_wiring_test.dart \
+            test/tiles_renders_test.dart \
+            test/kids_stories_test.dart \
+            test/daily_verse_wiring_test.dart \
+            test/wiring_test.dart \
+            test/build_assets_test.dart \
+            test/zakat_sadaqat_wiring_test.dart \
+            test/daily_verse_tile_test.dart \
+            test/webp_asset_test.dart \
+            test/mushaf_semantics_test.dart 2>&1 | tee test-gate.log
 
       # كل المستودع: معلومة بس، مش بوابة.
       - name: Full test suite (informational)
