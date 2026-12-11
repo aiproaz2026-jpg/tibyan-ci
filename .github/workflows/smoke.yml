@@ -71,6 +71,30 @@ jobs:
           sleep 3
           adb shell setprop persist.sys.timezone Africa/Cairo || echo "::warning::could not set the timezone"
           sleep 2
+          # ضغط مزدوج حقيقي: sendevent على جهاز اللمس من سكربت على الجهاز نفسه،
+          # بفاصل ١٢٠ مللي بين الضغطتين (input tap بياخد أكتر من مهلة الـdouble tap).
+          cat > /tmp/dtap.sh <<'SH'
+          #!/system/bin/sh
+          X=$1; Y=$2
+          DEV=$(getevent -pl 2>/dev/null | grep -B2 "ABS_MT_POSITION_X" | grep -o "/dev/input/event[0-9]*" | head -1)
+          [ -n "$DEV" ] || DEV=/dev/input/event1
+          echo "touch device: $DEV"
+          onetap() {
+            sendevent $DEV 3 57 0
+            sendevent $DEV 3 53 $X
+            sendevent $DEV 3 54 $Y
+            sendevent $DEV 1 330 1
+            sendevent $DEV 0 0 0
+            sendevent $DEV 3 57 -1
+            sendevent $DEV 1 330 0
+            sendevent $DEV 0 0 0
+          }
+          onetap
+          sleep 0.12
+          onetap
+          SH
+          adb push /tmp/dtap.sh /data/local/tmp/dtap.sh > /dev/null 2>&1 || true
+          adb shell chmod 755 /data/local/tmp/dtap.sh || true
           echo "device date: $(adb shell date 2>&1 | tr -d '\r')" | tee device-clock.txt
           echo "device tz: $(adb shell getprop persist.sys.timezone 2>&1 | tr -d '\r')" | tee -a device-clock.txt
           adb logcat -c || true
@@ -94,6 +118,8 @@ jobs:
               tap) IFS=',' read -r x y <<< "$arg"; timeout 60 adb shell input tap "$x" "$y" || true ;;
               dtap) IFS=',' read -r x y <<< "$arg"; timeout 60 adb shell "input tap $x $y; input tap $x $y" || true ;;
               ttap) IFS=',' read -r x y <<< "$arg"; timeout 60 adb shell "input tap $x $y; input tap $x $y; input tap $x $y" || true ;;
+              dtap2) IFS=',' read -r x y <<< "$arg"; timeout 60 adb shell /data/local/tmp/dtap.sh "$x" "$y" || true ;;
+              ttapev) IFS=',' read -r x y <<< "$arg"; timeout 60 adb shell "/data/local/tmp/dtap.sh $x $y; /data/local/tmp/dtap.sh $x $y" || true ;;
               swipe) IFS=',' read -r x1 y1 x2 y2 <<< "$arg"; timeout 60 adb shell input swipe "$x1" "$y1" "$x2" "$y2" 300 || true ;;
               wait) sleep "$arg" ;;
               shot) adb exec-out screencap -p > "step-$i-$arg.png" || true ;;
