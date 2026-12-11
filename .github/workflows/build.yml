@@ -500,12 +500,16 @@ jobs:
           export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
           # `yes |` بيموت بـSIGPIPE (141) لما sdkmanager يخلص، وpipefail بيوقف الخطوة كلها.
           yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
-          printf 'y\n%.0s' $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || { echo "::error::sdkmanager --install failed"; tail -40 sdk.log; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] sdkmanager --install starting"
+          timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { echo "::error::sdkmanager --install failed or timed out"; tail -40 sdk.log; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] sdkmanager --install done"
           # avdmanager وemulator مش دايمًا بيدوّروا في نفس مكان الـAVD: بنثبّت المسار
           # صريح وبنتأكد إن ملف ci34.ini موجود قبل ما نشغّل الإيموليتور.
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" --force 2>&1 | tee avd.log || { echo "::error::avdmanager create failed"; tail -30 avd.log; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] avdmanager create starting"
+          timeout 180 bash -c 'echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" --force' > avd.log 2>&1 || { echo "::error::avdmanager create failed or timed out"; tail -30 avd.log; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] avdmanager done"; tail -5 avd.log
           test -f "$ANDROID_AVD_HOME/ci34.ini" || { echo "::error::ci34.ini is not where the emulator looks ($ANDROID_AVD_HOME)"; ls -la "$ANDROID_AVD_HOME" || true; find "$HOME" /root -name 'ci34.ini' 2>/dev/null | head; exit 1; }
           emulator -list-avds | tee -a avd.log
           echo "[$(date -u +%H:%M:%S)] opening /dev/kvm for the runner user"
@@ -520,17 +524,18 @@ jobs:
           timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done' || { echo "::error::the emulator never finished booting"; tail -60 emulator.log; adb devices -l || true; exit 1; }
           echo "[$(date -u +%H:%M:%S)] boot completed"
           adb exec-out screencap -p > shot-00-boot.png || true
-          adb shell wm size 540x960
-          adb shell wm density 240
-          adb shell settings put global window_animation_scale 1
-          adb shell input keyevent 82 || true
+          timeout 60 adb shell wm size 540x960 || echo "::warning::wm size failed"
+          timeout 60 adb shell wm density 240 || echo "::warning::wm density failed"
+          timeout 60 adb shell settings put global window_animation_scale 1 || true
+          timeout 60 adb shell input keyevent 82 || true
+          echo "[$(date -u +%H:%M:%S)] display configured"
           echo "[$(date -u +%H:%M:%S)] installing the APK ($(stat -c%s "$APK") bytes)"
           timeout 900 adb install -r -t --no-streaming "$APK" 2>&1 | tee install.log || { echo "::error::adb install failed"; adb shell df -h /data || true; exit 1; }
           echo "[$(date -u +%H:%M:%S)] installed"
           PKG=$(aapt dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
           ACT=$(aapt dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
           echo "package=$PKG activity=$ACT" | tee launch-target.txt
-          adb logcat -c
+          timeout 60 adb logcat -c || echo "::warning::logcat -c failed"
           echo "[$(date -u +%H:%M:%S)] launching $PKG/$ACT"
           timeout 300 adb shell am start -W -n "$PKG/$ACT" 2>&1 | tee start.log || { echo "::error::am start failed"; adb logcat -d | grep -iE 'FATAL|AndroidRuntime|E/flutter' | head -40 || true; exit 1; }
           echo "[$(date -u +%H:%M:%S)] launched"
@@ -543,9 +548,11 @@ jobs:
           sleep 6
           adb exec-out screencap -p > shot-03-still.png
           wait || true
-          adb pull /sdcard/demo.mp4 demo.mp4 || true
+          timeout 180 adb pull /sdcard/demo.mp4 demo.mp4 || true
           ls -l demo.mp4 || true
-          adb logcat -d > logcat.txt
+          echo "[$(date -u +%H:%M:%S)] pulling the log"
+          timeout 180 adb logcat -d > logcat.txt || echo "::warning::logcat -d failed"
+          echo "[$(date -u +%H:%M:%S)] log pulled"
           grep -iE "FATAL EXCEPTION|E/AndroidRuntime|E/flutter|ANR in" logcat.txt | head -40 || true
           test -s pid.txt || { echo "::error::app process not running"; exit 1; }
 
