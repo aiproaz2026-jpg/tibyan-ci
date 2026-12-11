@@ -14,18 +14,24 @@ AAPT=$(ls -d "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1 || true)
 echo "sdk=$SDK aapt=${AAPT:-none}"
 export PATH="$SDK/platform-tools:$SDK/emulator:$PATH"
 
+# the workflow input is a single-line text field, so steps can be separated by
+# ';' as well as by newlines
 if [ -n "${STEPS:-}" ]; then
-  printf '%s\n' "$STEPS" > steps.txt
+  printf '%s\n' "$STEPS" | tr ';' '\n' > steps.txt
 else
   cat > steps.txt <<'STEPS'
 wait 25000
-shot 01-launch
-dump 01-launch
-focus 01-launch
-wait 5000
-shot 02-launch-5s
-dump 02-launch-5s
-media 02-launch-5s
+dump 20-start
+tap 30 58
+wait 2500
+shot x21-menu
+dump 21-menu
+keyevent 4
+wait 1500
+tap 132 58
+wait 2500
+shot x22-ayah
+dump 22-ayah
 STEPS
 fi
 
