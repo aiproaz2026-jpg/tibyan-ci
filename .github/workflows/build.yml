@@ -189,6 +189,17 @@ jobs:
           ls -la packages/nebras_tafsir_hadith_search/assets/index/ths.index.gz
           test -s packages/nebras_tafsir_hadith_search/assets/index/ths.index.gz || { echo "::error::ths.index.gz is missing: the APK would ship without search"; exit 1; }
 
+      # المانيڤست ده هو اللي بيكبّر صفحة ١؛ من غيره كل الصفحات بتقع على 1.0
+      # وصفحة ١ تطلع فاضية من غير أي فشل في أي اختبار.
+      - name: Verify the mushaf page-fit manifest is present
+        working-directory: src
+        run: |
+          set -euo pipefail
+          F=assets/data/mushaf_page_fit.json
+          test -s "$F" || { echo "::error::$F is missing: every page falls back to scale 1.0 and page 1 renders empty"; exit 1; }
+          echo "mushaf_page_fit.json: $(stat -c%s "$F") bytes  sha256 $(sha256sum "$F" | cut -d' ' -f1)"
+          python3 -c "import json;d=json.load(open('assets/data/mushaf_page_fit.json'));print('manifest pages:',len(d));print('page 1:',d['1'])"
+
       # بوابة التيستات: القايمة المحددة بس هي اللي بتوقف البناء.
       - name: Test gate (blocking)
         working-directory: src
@@ -244,10 +255,14 @@ jobs:
             fonts=$(grep -c 'assets/flutter_assets/assets/fonts/' "$L" || true)
             tafsir=$(grep -c 'assets/flutter_assets/assets/tafsir/' "$L" || true)
             raw=$(grep -c 'res/raw/azan' "$L" || true)
+            manif=$(grep -c 'assets/data/mushaf_page_fit.json' "$L" || true)
             BYTES=$(stat -c%s "$APK")
-            echo "asset files: $total (mushaf-refs $mushaf / pages $pages / fonts $fonts / tafsir $tafsir / res-raw-azan $raw)"
+            echo "asset files: $total (mushaf-refs $mushaf / pages $pages / fonts $fonts / tafsir $tafsir / res-raw-azan $raw / page-fit-manifest $manif)"
             if [ "$total" -lt 1000 ] || [ "$pages" -lt 100 ] || [ "$fonts" -lt 5 ] || [ "$tafsir" -lt 1 ]; then
               echo "::error::APK missing assets: $APK"; exit 1
+            fi
+            if [ "$manif" -lt 1 ]; then
+              echo "::error::$APK has no assets/data/mushaf_page_fit.json: page 1 would render empty at scale 1.0"; exit 1
             fi
             if [ "$raw" -lt 1 ]; then
               echo "::error::$APK has no res/raw/azan: the adhan notification sound silently falls back to the default tone"; exit 1
