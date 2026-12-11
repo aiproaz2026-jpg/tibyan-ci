@@ -1,20 +1,17 @@
-name: Emulator smoke test (existing APK)
+name: Smoke test only (no build)
 
+# يشغّل الإيموليتور على APK موجود بالفعل (artifact من run سابق) وينفّذ ضغطات
+# محددة، عشان نجرّب إحداثيات من غير ما نعيد البناء كل مرة.
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: 'Build run id that holds the nibras-release artifact (empty = latest successful build)'
+        description: 'Run id that holds the nibras-release artifact'
+        required: true
+      taps:
+        description: 'Steps separated by ; - tap:X,Y · swipe:X1,Y1,X2,Y2 · wait:N · shot:NAME · key:CODE'
         required: false
-        default: ''
-      record_seconds:
-        description: 'screenrecord duration'
-        required: false
-        default: '45'
-      steps:
-        description: 'steps to run, one per line (empty = the default launch sequence)'
-        required: false
-        default: ''
+        default: 'wait:1'
 
 permissions:
   contents: read
@@ -25,87 +22,101 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RUN_ID: ${{ inputs.run_id }}
-      RECORD_SECONDS: ${{ inputs.record_seconds || '45' }}
-      STEPS: ${{ inputs.steps }}
+      TAPS: ${{ inputs.taps }}
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Fetch the APK from the build run
+      - name: Download the APK artifact from the given run
         run: |
           set -euo pipefail
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
-          if [ -z "$RUN_ID" ]; then
-            RUN_ID=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api/actions/workflows/build.yml/runs?status=success&per_page=1" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d['workflow_runs'][0]['id'] if d.get('workflow_runs') else '')")
-          fi
-          test -n "$RUN_ID" || { echo "::error::no successful build run found"; exit 1; }
-          echo "using build run $RUN_ID"
-          aid=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api/actions/runs/$RUN_ID/artifacts" | python3 -c "import sys,json;d=json.load(sys.stdin);print(next((a['id'] for a in d.get('artifacts',[]) if a['name']=='nibras-release'),''))")
-          test -n "$aid" || { echo "::error::artifact nibras-release not found on run $RUN_ID"; exit 1; }
-          curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$api/actions/artifacts/$aid/zip" -o apk.zip
-          ls -l apk.zip
-          unzip -o -q apk.zip
-          # حزمة البناء بقت بتطلع APK لكل معمارية باسم مختلف، والإيموليتور x86_64،
-          # فبندوّر على نسخة x86_64 الأول وبعدها أي APK.
-          FOUND=$(find . -type f -name 'app-x86_64-release.apk' | head -1)
-          [ -n "$FOUND" ] || FOUND=$(find . -type f -name '*-release.apk' | head -1)
-          [ -n "$FOUND" ] || FOUND=$(find . -type f -name '*.apk' | head -1)
-          test -n "$FOUND" || { echo "::error::no APK inside the artifact"; find . -maxdepth 4 | head -40; exit 1; }
-          echo "found $FOUND"
-          cp "$FOUND" ./app-release.apk
-          ls -l app-release.apk
-          sha256sum app-release.apk | tee apk-sha256.txt
-          echo "APK bytes: $(stat -c%s app-release.apk)"
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/aiproaz2026-jpg/tibyan-ci/actions/runs/${RUN_ID}/artifacts" -o arts.json
+          id=$(python3 -c "import json;d=json.load(open('arts.json'));print(next((a['id'] for a in d['artifacts'] if a['name']=='nibras-release'),''))")
+          test -n "$id" || { echo "::error::run ${RUN_ID} has no nibras-release artifact"; exit 1; }
+          echo "artifact id: $id"
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/aiproaz2026-jpg/tibyan-ci/actions/artifacts/$id/zip" -o rel.zip
+          ls -l rel.zip
+          unzip -q rel.zip
+          find . -name 'app-x86_64-release.apk' | head -3
 
-      - name: Enable KVM
+      - name: Boot emulator, install, launch, tap through
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Boot emulator, install, launch, record
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_5
-          disable-animations: false
-          emulator-options: -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2
-          script: bash emulator-steps.sh
-
-      - name: Print evidence
-        if: always()
-        run: |
-          echo "=== trees.txt"
-          cat trees.txt 2>/dev/null || echo "no trees.txt"
-          echo "=== start.log"
-          cat start.log 2>/dev/null || true
-          echo "=== pid"
-          cat pid.txt 2>/dev/null || true
-          echo "=== media"
-          cat media-summary.txt 2>/dev/null || true
+          set -euo pipefail
+          FOUND=$(find "$PWD" -name 'app-x86_64-release.apk' -type f | head -1)
+          test -n "$FOUND" || { echo "::error::no x86_64 APK in the artifact"; exit 1; }
+          cp "$FOUND" app-release.apk
+          APK=app-release.apk
+          ls -l "$APK"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { echo "::error::sdkmanager failed"; tail -40 sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          timeout 180 bash -c 'echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" --force' > avd.log 2>&1 || { echo "::error::avdmanager failed"; tail -30 avd.log; exit 1; }
+          sudo chmod 666 /dev/kvm || true
+          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 8192 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device || { echo "::error::no device"; tail -60 emulator.log; exit 1; }
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done' || { echo "::error::boot never finished"; tail -60 emulator.log; exit 1; }
+          timeout 60 adb shell wm size 540x960 || true
+          timeout 60 adb shell wm density 240 || true
+          timeout 60 adb shell input keyevent 82 || true
+          timeout 900 adb install -r -t --no-streaming "$APK" 2>&1 | tee install.log || { echo "::error::install failed"; exit 1; }
+          PKG=$(aapt dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$(aapt dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "package=$PKG activity=$ACT" | tee launch-target.txt
+          adb logcat -c || true
+          timeout 300 adb shell am start -W -n "$PKG/$ACT" 2>&1 | tee start.log || { echo "::error::am start failed"; exit 1; }
+          sleep 20
+          adb exec-out screencap -p > shot-00-launch.png
+          adb shell pidof "$PKG" | tee pid-launch.txt || true
+          # البوابة: دخول كضيف
+          timeout 60 adb shell input tap 270 846 || true
+          sleep 8
+          adb exec-out screencap -p > shot-01-guest.png
+          adb shell pidof "$PKG" | tee pid-guest.txt || true
+          # الخطوات المطلوبة
+          i=0
+          IFS=';' read -ra STEPS <<< "$TAPS"
+          for s in "${STEPS[@]}"; do
+            i=$((i+1))
+            kind="${s%%:*}"; arg="${s#*:}"
+            echo "[$(date -u +%H:%M:%S)] step $i: $kind $arg"
+            case "$kind" in
+              tap) IFS=',' read -r x y <<< "$arg"; timeout 60 adb shell input tap "$x" "$y" || true ;;
+              swipe) IFS=',' read -r x1 y1 x2 y2 <<< "$arg"; timeout 60 adb shell input swipe "$x1" "$y1" "$x2" "$y2" 300 || true ;;
+              wait) sleep "$arg" ;;
+              shot) adb exec-out screencap -p > "step-$i-$arg.png" || true ;;
+              key) timeout 60 adb shell input keyevent "$arg" || true ;;
+              *) echo "::warning::unknown step $kind" ;;
+            esac
+            sleep 2
+            adb exec-out screencap -p > "step-$i-$kind.png" || true
+            adb shell pidof "$PKG" | tee "pid-step-$i.txt" || true
+          done
+          adb exec-out screencap -p > shot-99-final.png || true
+          timeout 180 adb logcat -d > logcat.txt || true
+          FATALS=$(grep -c "FATAL EXCEPTION" logcat.txt || true)
+          ANRS=$(grep -cE "ANR in com\.tibyan\.app" logcat.txt || true)
+          echo "fatal exceptions: $FATALS · ANRs in com.tibyan.app: $ANRS"
+          grep -nE "FATAL EXCEPTION|ANR in com\.tibyan\.app" logcat.txt | head -20 || true
+          test "$FATALS" -eq 0 || { echo "::error::fatal exception during the run"; exit 1; }
+          test "$ANRS" -eq 0 || { echo "::error::ANR during the run"; exit 1; }
 
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-evidence
+          name: smoke-only-evidence
           path: |
-            demo.mp4
             shot-*.png
-            ui-*.xml
-            media-*.txt
-            audio-*.txt
+            step-*.png
+            pid-*.txt
             logcat.txt
             start.log
             install.log
             launch-target.txt
-            pid.txt
             emulator.log
-            sdk.log
-            licenses.log
-            apk-sha256.txt
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 14
