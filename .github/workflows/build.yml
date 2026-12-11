@@ -113,6 +113,67 @@ jobs:
           done
           du -sh assets
 
+      # علامات الشجرة المندمجة: الاسم «تبيان»، كارت المظهر، تصليح القبلة، بند
+      # «المصحف النقي» موجود، ومفيش «نبراس» في أي نص ظاهر، والصوت بيرجّع فشل.
+      # بتتطبع في اللوج كل بناء عشان أي حد يشوف إن الزيب الصح هو اللي اتبنى.
+      - name: Verify the merged code markers
+        working-directory: src
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, sys
+          problems = []
+          def read(p):
+              try: return open(p, encoding='utf-8').read()
+              except FileNotFoundError: return None
+          # 1 appName
+          s = read('packages/nebras_auth/lib/src/strings.dart') or ''
+          m = re.search(r"appName\s*=\s*'([^']*)'", s)
+          print('1 appName        :', m.group(1) if m else '(not found)')
+          if not m or m.group(1) != 'تبيان':
+              problems.append('nebras_auth appName is not تبيان')
+          # 2 appearance card
+          ok = os.path.exists('lib/widgets/appearance_card.dart')
+          print('2 appearance_card:', 'present' if ok else 'MISSING')
+          if not ok: problems.append('lib/widgets/appearance_card.dart is missing')
+          # 3 qibla
+          q = read('lib/screens/qibla_screen.dart') or ''
+          d = q.count('Directionality'); sm = q.count('QiblaSmoother')
+          print('3 qibla          : Directionality x%d, QiblaSmoother x%d' % (d, sm))
+          if d < 1 or sm < 1: problems.append('qibla_screen.dart lacks the Directionality/QiblaSmoother fix')
+          # 4 pure mushaf row present
+          pk = read('lib/packs/packs.dart') or ''
+          n = pk.count("_PackRow('pure'")
+          print('4 pure row       :', n, 'occurrence(s)')
+          if n < 1: problems.append("lib/packs/packs.dart has no _PackRow('pure'")
+          # 5 no Nebras in visible text
+          hits = []
+          for root, _, fs in os.walk('lib'):
+              for f in fs:
+                  if not f.endswith('.dart'): continue
+                  p2 = os.path.join(root, f)
+                  for i, line in enumerate(open(p2, encoding='utf-8', errors='ignore'), 1):
+                      if 'نبراس' not in line: continue
+                      code = line.split('//')[0]
+                      if 'نبراس' in code:
+                          hits.append(f'{p2}:{i}')
+          print('5 نبراس in code  :', len(hits), hits[:5])
+          if hits: problems.append('نبراس still appears in visible strings: ' + ', '.join(hits[:5]))
+          # 6 adhan player reports failure
+          ap = read('lib/audio/adhan_player.dart')
+          if ap is None:
+              print('6 adhan_player   : MISSING')
+              problems.append('lib/audio/adhan_player.dart is missing')
+          else:
+              has = ('onError' in ap) or re.search(r'Future<bool>', ap) is not None
+              print('6 adhan_player   :', 'onError/bool -> ok' if has else 'no error signal')
+              if not has: problems.append('adhan_player.dart has no onError and no bool return')
+          if problems:
+              for pr in problems: print('::error::' + pr)
+              sys.exit(1)
+          print('all six markers present')
+          PY
+
       # الطبقات بتتفك بعد شجرة الكود، فأي ملف في الطبقة بيغلب نسخة الكود. الملفات
       # اللي الكود نفسه بيشحنها (لوجو تبيان، أسباب النزول، بيانات القراءات، خطوط
       # kfgqpc) لازم تفضل نسخته، فبنعيد فك أصول الشجرة فوق الطبقات بعد ما خلصوا.
