@@ -204,6 +204,10 @@ jobs:
       - name: Boot emulator at 540x960, install, launch, record
         run: |
           set -euo pipefail
+          FOUND=$(find "$PWD" -name 'app-release.apk' -type f | head -1)
+          test -n "$FOUND" || { echo "::error::app-release.apk not found after the artifact download"; find . -maxdepth 4 -name '*.apk' -o -maxdepth 3 -type d | head -30; exit 1; }
+          echo "artifact APK: $FOUND"
+          cp "$FOUND" app-release.apk
           APK=app-release.apk
           ls -l "$APK"
           export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
