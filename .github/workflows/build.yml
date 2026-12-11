@@ -137,8 +137,11 @@ jobs:
         working-directory: src
         run: |
           set -euo pipefail
-          APP_VERSION=$(python3 -c "import re;s=open('pubspec.yaml',encoding='utf-8').read();m=re.search(r'^version:\s*(\S+)',s,re.M);print(m.group(1) if m else '')")
-          test -n "$APP_VERSION" || { echo "::error::no version: in pubspec.yaml"; exit 1; }
+          FULL=$(python3 -c "import re;s=open('pubspec.yaml',encoding='utf-8').read();m=re.search(r'^version:\s*(\S+)',s,re.M);print(m.group(1) if m else '')")
+          test -n "$FULL" || { echo "::error::no version: in pubspec.yaml"; exit 1; }
+          # رقم البناء (+1) بيتشال: المقارنة في التطبيق على major.minor.patch بس
+          APP_VERSION="${FULL%%+*}"
+          echo "pubspec version: $FULL"
           echo "APP_VERSION=$APP_VERSION" | tee app-version.txt
           echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
 
