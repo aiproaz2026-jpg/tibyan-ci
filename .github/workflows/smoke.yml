@@ -46,8 +46,12 @@ jobs:
           curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$api/actions/artifacts/$aid/zip" -o apk.zip
           ls -l apk.zip
           unzip -o -q apk.zip
-          FOUND=$(find . -type f -name 'app-release.apk' | head -1)
-          test -n "$FOUND" || { echo "::error::no app-release.apk inside the artifact"; find . -maxdepth 4 | head -40; exit 1; }
+          # حزمة البناء بقت بتطلع APK لكل معمارية باسم مختلف، والإيموليتور x86_64،
+          # فبندوّر على نسخة x86_64 الأول وبعدها أي APK.
+          FOUND=$(find . -type f -name 'app-x86_64-release.apk' | head -1)
+          [ -n "$FOUND" ] || FOUND=$(find . -type f -name '*-release.apk' | head -1)
+          [ -n "$FOUND" ] || FOUND=$(find . -type f -name '*.apk' | head -1)
+          test -n "$FOUND" || { echo "::error::no APK inside the artifact"; find . -maxdepth 4 | head -40; exit 1; }
           echo "found $FOUND"
           cp "$FOUND" ./app-release.apk
           ls -l app-release.apk
