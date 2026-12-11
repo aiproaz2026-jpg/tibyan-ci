@@ -21,6 +21,7 @@ if [ -n "${STEPS:-}" ]; then
 else
   cat > steps.txt <<'STEPS'
 wait 25000
+anr 20-start
 dump 20-start
 tap 30 58
 wait 3000
@@ -66,6 +67,9 @@ adb shell am start -W -n "$PKG/$ACT" | tee start.log
 adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "${RECORD_SECONDS:-45}" /sdcard/demo.mp4 > record.log 2>&1 &
 RECPID=$!
 
+adb shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
+adb shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
+sleep 2
 while read -r cmd a b c d e <&3; do
   case "$cmd" in
     ''|'#'*) continue ;;
@@ -76,7 +80,8 @@ while read -r cmd a b c d e <&3; do
     text) echo "text $a"; adb shell input text "$a"; sleep 1 ;;
     shot) echo "shot $a"; adb exec-out screencap -p > "shot-$a.png"; ls -l "shot-$a.png" ;;
     dump) echo "dump $a"; : > "dump-$a.log"; for i in 1 2 3 4; do adb shell uiautomator dump --compressed /sdcard/ui.xml >> "dump-$a.log" 2>&1 && break; sleep 2; done; adb pull /sdcard/ui.xml "ui-$a.xml" >> "dump-$a.log" 2>&1 || true; cat "dump-$a.log" || true; ls -l "ui-$a.xml" 2>&1 || true ;;
-    thumb) echo "thumb $a"; adb shell wm size 270x480; sleep 3; adb exec-out screencap -p > "shot-x$a.png"; adb shell wm size reset; sleep 2; ls -l "shot-x$a.png" || true ;;
+    thumb) echo "thumb $a"; PREV=$(adb shell wm size | tr -d "\r" | sed "s/.*: //"); echo "prev size=$PREV"; adb shell wm size 270x480; sleep 3; adb exec-out screencap -p > "shot-x$a.png"; adb shell wm size "$PREV"; sleep 3; ls -l "shot-x$a.png" || true ;;
+    anr) echo "anr $a"; adb shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true; sleep 1; adb shell uiautomator dump --compressed /sdcard/chk.xml >/dev/null 2>&1 || true; adb pull /sdcard/chk.xml "chk-$a.xml" >/dev/null 2>&1 || true; if grep -q "responding" "chk-$a.xml" 2>/dev/null; then echo "ANR dialog still present"; else echo "no ANR dialog"; fi ;;
     focus) echo "focus $a"; adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' > "focus-$a.txt" || true; cat "focus-$a.txt" || true ;;
     logcat-clear) adb logcat -c ;;
     media) echo "media dump $a"; adb shell dumpsys media_session > "media-$a.txt" 2>&1 || true; adb shell dumpsys audio > "audio-$a.txt" 2>&1 || true ;;
