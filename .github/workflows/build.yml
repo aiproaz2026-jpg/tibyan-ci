@@ -113,6 +113,27 @@ jobs:
           done
           du -sh assets
 
+      # الطبقات بتتفك بعد شجرة الكود، فأي ملف في الطبقة بيغلب نسخة الكود. الملفات
+      # اللي الكود نفسه بيشحنها (لوجو تبيان، أسباب النزول، بيانات القراءات، خطوط
+      # kfgqpc) لازم تفضل نسخته، فبنعيد فك أصول الشجرة فوق الطبقات بعد ما خلصوا.
+      - name: Let the code tree win over the asset layers
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -f ../src.tar.gz || { echo "::error::the source tarball is gone, cannot restore the code assets"; exit 1; }
+          rm -rf /tmp/src-assets && mkdir -p /tmp/src-assets
+          tar xzf ../src.tar.gz -C /tmp/src-assets --strip-components=1
+          if [ -d /tmp/src-assets/assets ]; then
+            cp -a /tmp/src-assets/assets/. assets/
+            echo "re-applied the code tree's assets over the layers"
+            echo "assets files after the re-apply: $(find assets -type f | wc -l)"
+            echo "asbab.json bytes: $(stat -c%s assets/asbab/asbab.json 2>/dev/null || echo missing)"
+            echo "kfgqpc fonts: $(find assets/fonts/kfgqpc -type f 2>/dev/null | wc -l)"
+          else
+            echo "::error::the code tree ships no assets/ directory"
+            exit 1
+          fi
+
       # لازم نسخة kids_stories.json المعتمدة هي اللي تفوز بعد كل الطبقات.
       - name: Verify the kids-stories layer is the approved copy
         working-directory: src
@@ -406,6 +427,48 @@ jobs:
           echo "asset files present after the layers:          $(wc -l < "$B")"
           echo "added only by the tar layer:                   $(comm -13 "$A" "$B" | wc -l)"
           echo "present in both (tar overwrites the repo copy): $(comm -12 "$A" "$B" | wc -l)"
+
+      # الأصول المندمجة: اللوجو الصح، أسباب النزول بعدد مدخلاتها، بيانات القراءات،
+      # وخطوط kfgqpc — كلها بتتحقق من جوّه الـAPK نفسه، مش من الشجرة.
+      - name: Verify the merged assets inside the APK
+        working-directory: src
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, zipfile, sys
+          apk = 'build/app/outputs/flutter-apk/app-arm64-v8a-release.apk'
+          z = zipfile.ZipFile(apk)
+          names = set(z.namelist())
+          B = 'assets/flutter_assets/assets/'
+          problems = []
+          logo = B + 'brand/tibyan_logo_master.png'
+          if logo in names:
+              print('logo:', logo, z.getinfo(logo).file_size, 'bytes')
+          else:
+              problems.append('missing ' + logo)
+          a = B + 'asbab/asbab.json'
+          if a in names:
+              d = json.loads(z.read(a))
+              n = len(d.get('entries', []))
+              print('asbab entries:', n, '| surahs:', len(d.get('surahs', [])))
+              if n != 660:
+                  problems.append(f'asbab entries is {n}, expected 660')
+          else:
+              problems.append('missing ' + a)
+          q = sorted(n for n in names if n.startswith(B + 'data/qiraat/') and n.endswith('.json.gz'))
+          print('qiraat shards:', len(q), [x.split('/')[-1] for x in q])
+          if len(q) < 9:
+              problems.append(f'only {len(q)} qiraat .json.gz files')
+          k = sorted(n for n in names if n.startswith(B + 'fonts/kfgqpc/'))
+          print('kfgqpc fonts:', len(k), [x.split('/')[-1] for x in k])
+          if len(k) != 8:
+              problems.append(f'{len(k)} kfgqpc fonts, expected 8')
+          if problems:
+              for p in problems:
+                  print('::error::' + p)
+              sys.exit(1)
+          print('the merged assets are inside the APK')
+          PY
 
       # حزمة الحديث: البوابة بتتحقق من علامة space_before_punct + عدد الملفات
       # + عدد الكتب + عدد السجلات، وكلها بتيجي من مدخلات الـdispatch مش من أرقام
