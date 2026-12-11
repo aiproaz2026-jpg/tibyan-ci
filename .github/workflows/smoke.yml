@@ -92,6 +92,8 @@ jobs:
             echo "[$(date -u +%H:%M:%S)] step $i: $kind $arg"
             case "$kind" in
               tap) IFS=',' read -r x y <<< "$arg"; timeout 60 adb shell input tap "$x" "$y" || true ;;
+              dtap) IFS=',' read -r x y <<< "$arg"; timeout 60 adb shell "input tap $x $y; input tap $x $y" || true ;;
+              ttap) IFS=',' read -r x y <<< "$arg"; timeout 60 adb shell "input tap $x $y; input tap $x $y; input tap $x $y" || true ;;
               swipe) IFS=',' read -r x1 y1 x2 y2 <<< "$arg"; timeout 60 adb shell input swipe "$x1" "$y1" "$x2" "$y2" 300 || true ;;
               wait) sleep "$arg" ;;
               shot) adb exec-out screencap -p > "step-$i-$arg.png" || true ;;
