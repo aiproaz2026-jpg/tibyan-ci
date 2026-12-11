@@ -323,6 +323,64 @@ jobs:
           PY
           wc -l apk-inventory-*.tsv hadith-inventory-*.tsv
 
+      # حزمة الحديث: البصمة المركّبة اللي المدقق أدّاها (a99ef163…) مش قادر أحسبها
+      # لأن قاعدة تركيبها مش معروفة لي، فالبوابة دي بتتحقق من الحقيقة اللي أقدر أثبتها:
+      # علامة v15 (space_before_punct) + 47 ملف + 15 كتاب + 81637 سجل، وهاش كل كتاب
+      # المشحون بعد فك الضغط مطابق للمانيفست. أي اختلاف بيفشل البناء.
+      - name: hadith-pack (v15 markers and per-book hashes from the APK)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          python3 - "$APK" <<'PY'
+          import gzip, hashlib, json, sys, zipfile
+          apk = sys.argv[1]
+          z = zipfile.ZipFile(apk)
+          man = 'assets/flutter_assets/assets/hadith/manifest.json'
+          d = json.loads(z.read(man))
+          files = d.get('files', {})
+          books = d.get('books', [])
+          print('manifest bytes:', z.getinfo(man).file_size)
+          print('manifest sha256:', hashlib.sha256(z.read(man)).hexdigest())
+          print('space_before_punct present:', 'space_before_punct' in d)
+          print('files entries:', len(files))
+          print('books entries:', len(books))
+          print('total_records:', d.get('total_records'))
+          print('frozen_at:', d.get('frozen_at'))
+          problems = []
+          if 'space_before_punct' not in d:
+              problems.append('space_before_punct missing (that key exists in v15 only)')
+          if len(files) != 47:
+              problems.append(f'files has {len(files)} entries, expected 47')
+          if len(books) != 15:
+              problems.append(f'books has {len(books)} entries, expected 15')
+          if d.get('total_records') != 81637:
+              problems.append(f'total_records is {d.get("total_records")}, expected 81637')
+          ok = 0
+          for b in books:
+              name = b['key'] + '.json'
+              entry = f'assets/flutter_assets/assets/hadith/{name}.gz'
+              try:
+                  data = gzip.decompress(z.read(entry))
+              except KeyError:
+                  problems.append(f'{entry} is missing from the APK')
+                  continue
+              got = hashlib.sha256(data).hexdigest()
+              want = files.get(name, {}).get('sha256')
+              want_bytes = files.get(name, {}).get('bytes')
+              good = (got == want and len(data) == want_bytes)
+              ok += good
+              print(f'  {name}: {len(data)} bytes sha256 {got} -> ' + ('MATCH manifest' if good else f'MISMATCH manifest {want}'))
+              if not good:
+                  problems.append(f'{name} does not match the manifest')
+          print(f'books matching the manifest: {ok}/{len(books)}')
+          if problems:
+              for p in problems:
+                  print('::error::' + p)
+              sys.exit(1)
+          print('hadith pack: v15 markers present and all shipped books match the manifest')
+          PY
+
       # الأذان بيتجاب بالاسم وقت التشغيل (getIdentifier("azan","raw",pkg))، فالمرجع
       # الحقيقي هو جدول الموارد مش مسار الملف جوه الزيب: AGP بيقصّر مسارات res
       # في الإصدارات release، فالمسار ممكن يبقى res/xx.mp3 والاسم يفضل raw/azan.
@@ -388,12 +446,14 @@ jobs:
           export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
           export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          yes | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1
+          # `yes |` بيموت بـSIGPIPE (141) لما sdkmanager يخلص، وpipefail بيوقف الخطوة كلها.
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          printf 'y\n%.0s' $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || { echo "::error::sdkmanager --install failed"; tail -40 sdk.log; exit 1; }
           echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" -d pixel_5 --force
           nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 > emulator.log 2>&1 &
           adb wait-for-device
           timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          adb exec-out screencap -p > shot-00-boot.png || true
           adb shell wm size 540x960
           adb shell wm density 240
           adb shell settings put global window_animation_scale 1
