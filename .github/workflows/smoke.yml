@@ -71,6 +71,18 @@ jobs:
           emulator-options: -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2
           script: bash emulator-steps.sh
 
+      - name: Print evidence
+        if: always()
+        run: |
+          echo "=== trees.txt"
+          cat trees.txt 2>/dev/null || echo "no trees.txt"
+          echo "=== start.log"
+          cat start.log 2>/dev/null || true
+          echo "=== pid"
+          cat pid.txt 2>/dev/null || true
+          echo "=== media"
+          cat media-summary.txt 2>/dev/null || true
+
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4
