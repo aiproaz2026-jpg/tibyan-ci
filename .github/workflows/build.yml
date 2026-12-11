@@ -189,28 +189,6 @@ jobs:
           ls -la packages/nebras_tafsir_hadith_search/assets/index/ths.index.gz
           test -s packages/nebras_tafsir_hadith_search/assets/index/ths.index.gz || { echo "::error::ths.index.gz is missing: the APK would ship without search"; exit 1; }
 
-      # test/support/font_guard.dart بيقرا الخطوط من مسار مطلق على جهاز صاحب الكود:
-      # /downloads/nibras/flutter_app — بنعمل نفس المسار في الـrunner كـsymlink للشجرة.
-      - name: Accommodate the tests' hard-coded owner-machine paths
-        working-directory: src
-        run: |
-          set -euo pipefail
-          # التيستات بتقرا من مسارات مطلقة على جهاز صاحب الكود:
-          #   /downloads/nibras/flutter_app  (جذر الشجرة)
-          #   /downloads/proof               (بتكتب فيه صور الإثبات)
-          #   /downloads/flutter/...          (خط MaterialIcons من SDK عنده)
-          # بنعمل نفس المسارات في الـrunner من غير أي تعديل في الكود.
-          sudo mkdir -p /downloads/nibras /downloads/proof
-          sudo chown -R "$(id -u):$(id -g)" /downloads/proof
-          sudo ln -sfn "$PWD" /downloads/nibras/flutter_app
-          FR=$(flutter --version --machine | python3 -c 'import sys,json;print(json.load(sys.stdin)["flutterRoot"])')
-          echo "flutterRoot=$FR"
-          sudo ln -sfn "$FR" /downloads/flutter
-          ls -l /downloads/nibras/flutter_app/assets/fonts/ScheherazadeNew-Regular.ttf \
-                /downloads/nibras/flutter_app/assets/fonts/KFGQPC_Hafs_V30.ttf \
-                /downloads/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf
-          test -w /downloads/proof && echo "/downloads/proof writable"
-
       # بوابة التيستات: القايمة المحددة بس هي اللي بتوقف البناء.
       - name: Test gate (blocking)
         working-directory: src
@@ -240,37 +218,51 @@ jobs:
           echo "--- failing tests (first 20)"
           grep -E '\[E\]' test-all.log | head -20 || true
 
-      - name: Build release APK (arm64 + x64)
+      - name: Build release APKs, one file per ABI (arm64 = delivery, x64 = emulator only)
         working-directory: src
         run: |
           set -euo pipefail
           echo "building with APP_VERSION=$APP_VERSION"
-          flutter build apk --release --target-platform "$TARGET_PLATFORM" --dart-define=APP_VERSION="$APP_VERSION"
+          flutter build apk --release --split-per-abi --target-platform "$TARGET_PLATFORM" --dart-define=APP_VERSION="$APP_VERSION"
+          ls -l build/app/outputs/flutter-apk/
 
-      - name: Check the APK carries its assets
+      - name: Check each APK carries its assets
         working-directory: src
         run: |
           set -euo pipefail
-          APK=build/app/outputs/flutter-apk/app-release.apk
-          ls -lh "$APK"
-          unzip -l "$APK" > apk-list.txt
-          total=$(grep -c 'assets/flutter_assets/assets/' apk-list.txt || true)
-          pages=$(grep -c 'assets/flutter_assets/assets/mushaf/pages/' apk-list.txt || true)
-          fonts=$(grep -c 'assets/flutter_assets/assets/fonts/' apk-list.txt || true)
-          tafsir=$(grep -c 'assets/flutter_assets/assets/tafsir/' apk-list.txt || true)
-          echo "asset files: $total (pages $pages / fonts $fonts / tafsir $tafsir)"
-          if [ "$total" -lt 1000 ] || [ "$pages" -lt 100 ] || [ "$fonts" -lt 5 ] || [ "$tafsir" -lt 1 ]; then
-            echo "::error::APK missing assets"; exit 1
-          fi
-          sha256sum "$APK" | tee apk-sha256.txt
-          { echo "### APK"; echo "- size: $(du -h "$APK" | cut -f1)"; echo "- bytes: $(stat -c%s "$APK")"; echo "- sha256: $(cut -d' ' -f1 apk-sha256.txt)"; echo "- assets in APK: $total (pages $pages / fonts $fonts / tafsir $tafsir)"; } >> "$GITHUB_STEP_SUMMARY"
+          OUT=build/app/outputs/flutter-apk
+          : > apk-sha256.txt
+          for APK in "$OUT"/app-arm64-v8a-release.apk "$OUT"/app-x86_64-release.apk; do
+            test -f "$APK" || { echo "::error::missing $APK"; ls -l "$OUT"; exit 1; }
+            L="$(basename "$APK").list.txt"
+            echo "=== $APK"
+            ls -lh "$APK"
+            unzip -l "$APK" > "$L"
+            total=$(grep -c 'assets/flutter_assets/assets/' "$L" || true)
+            pages=$(grep -c 'assets/flutter_assets/assets/mushaf/pages/' "$L" || true)
+            mushaf=$(grep -c mushaf "$L" || true)
+            fonts=$(grep -c 'assets/flutter_assets/assets/fonts/' "$L" || true)
+            tafsir=$(grep -c 'assets/flutter_assets/assets/tafsir/' "$L" || true)
+            raw=$(grep -c 'res/raw/azan' "$L" || true)
+            BYTES=$(stat -c%s "$APK")
+            echo "asset files: $total (mushaf-refs $mushaf / pages $pages / fonts $fonts / tafsir $tafsir / res-raw-azan $raw)"
+            if [ "$total" -lt 1000 ] || [ "$pages" -lt 100 ] || [ "$fonts" -lt 5 ] || [ "$tafsir" -lt 1 ]; then
+              echo "::error::APK missing assets: $APK"; exit 1
+            fi
+            if [ "$raw" -lt 1 ]; then
+              echo "::error::$APK has no res/raw/azan: the adhan notification sound silently falls back to the default tone"; exit 1
+            fi
+            sha256sum "$APK" | tee -a apk-sha256.txt
+            { echo "### $(basename "$APK")"; echo "- bytes: $BYTES"; echo "- sha256: $(sha256sum "$APK" | cut -d' ' -f1)"; echo "- asset files: $total (mushaf refs $mushaf, pages $pages, fonts $fonts, tafsir $tafsir, res-raw-azan $raw)"; } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$BYTES" -gt 524288000 ]; then echo "::warning::$(basename "$APK") is over 500 MB ($BYTES bytes)"; fi
+          done
 
       # الأذان في قناة الإشعار بيتجاب بالاسم وقت التشغيل، مش بـR.raw، فمفيش خطأ بناء لو ناقص.
-      - name: Verify the APK carries res/raw/azan
+      - name: Verify the delivery APK carries res/raw/azan
         working-directory: src
         run: |
           set -euo pipefail
-          APK=build/app/outputs/flutter-apk/app-release.apk
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           echo "--- every azan entry in the APK"
           unzip -l "$APK" | grep -i azan || true
           echo "--- every res/raw entry in the APK"
@@ -286,7 +278,8 @@ jobs:
         with:
           name: nibras-release
           path: |
-            src/build/app/outputs/flutter-apk/app-release.apk
+            src/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            src/build/app/outputs/flutter-apk/app-x86_64-release.apk
             src/apk-sha256.txt
           if-no-files-found: error
           retention-days: 30
@@ -307,8 +300,9 @@ jobs:
       - name: Boot emulator at 540x960, install, launch, record
         run: |
           set -euo pipefail
-          FOUND=$(find "$PWD" -name 'app-release.apk' -type f | head -1)
-          test -n "$FOUND" || { echo "::error::app-release.apk not found after the artifact download"; find . -maxdepth 4 -name '*.apk' -o -maxdepth 3 -type d | head -30; exit 1; }
+          FOUND=$(find "$PWD" -name 'app-x86_64-release.apk' -type f | head -1)
+          [ -n "$FOUND" ] || FOUND=$(find "$PWD" -name '*.apk' -type f | head -1)
+          test -n "$FOUND" || { echo "::error::no APK found after the artifact download"; find . -maxdepth 4 -name '*.apk' -o -maxdepth 3 -type d | head -30; exit 1; }
           echo "artifact APK: $FOUND"
           cp "$FOUND" app-release.apk
           APK=app-release.apk
@@ -338,12 +332,8 @@ jobs:
           adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "$RECORD_SECONDS" /sdcard/demo.mp4 > record.log 2>&1 &
           sleep 2
           adb exec-out screencap -p > shot-02.png
-          for x in 54 162 270 378 486; do adb shell input tap $x 930; sleep 3; adb exec-out screencap -p > "shot-tab-$x.png"; done
-          adb shell input tap 54 930; sleep 2
-          adb shell input tap 270 420; sleep 4; adb exec-out screencap -p > shot-03-open.png
-          adb shell input keyevent 4; sleep 2
-          adb shell input keyevent 4; sleep 1
-          adb exec-out screencap -p > shot-04-back.png
+          sleep 6
+          adb exec-out screencap -p > shot-03-still.png
           wait || true
           adb pull /sdcard/demo.mp4 demo.mp4 || true
           ls -l demo.mp4 || true
