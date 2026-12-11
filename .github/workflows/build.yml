@@ -82,6 +82,11 @@ jobs:
           ls -l extra-assets.zip
           unzip -o extra-assets.zip -d .
           echo "after layer: $(find assets -type f | wc -l) files"
+          echo "stories-kids files: $(find assets/stories-kids -type f 2>/dev/null | wc -l)"
+          echo "data files: $(find assets/data -type f 2>/dev/null | wc -l)"
+          for f in assets/data/daily_ayah_366.json assets/data/daily_hadith_366.json assets/fonts/SubsetCJK-DroidSansFallback.ttf; do
+            if [ -f "$f" ]; then echo "present: $f ($(stat -c%s "$f") bytes)"; else echo "::error::missing after layer: $f"; exit 1; fi
+          done
           du -sh assets
 
       - name: Java 17
@@ -127,6 +132,16 @@ jobs:
         working-directory: src
         run: flutter pub get
 
+      # إصدار التطبيق بيتقرا من pubspec وبيتبعت للكود بـ--dart-define.
+      - name: Read APP_VERSION from pubspec
+        working-directory: src
+        run: |
+          set -euo pipefail
+          APP_VERSION=$(python3 -c "import re;s=open('pubspec.yaml',encoding='utf-8').read();m=re.search(r'^version:\s*(\S+)',s,re.M);print(m.group(1) if m else '')")
+          test -n "$APP_VERSION" || { echo "::error::no version: in pubspec.yaml"; exit 1; }
+          echo "APP_VERSION=$APP_VERSION" | tee app-version.txt
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+
       # أي خطأ تحليل بيوقف البناء. التحذيرات والمعلومات مش بتوقف.
       - name: Analyze
         working-directory: src
@@ -137,7 +152,10 @@ jobs:
 
       - name: Build release APK (arm64 + x64)
         working-directory: src
-        run: flutter build apk --release --target-platform "$TARGET_PLATFORM"
+        run: |
+          set -euo pipefail
+          echo "building with APP_VERSION=$APP_VERSION"
+          flutter build apk --release --target-platform "$TARGET_PLATFORM" --dart-define=APP_VERSION="$APP_VERSION"
 
       - name: Check the APK carries its assets
         working-directory: src
