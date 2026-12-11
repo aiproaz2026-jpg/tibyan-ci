@@ -53,8 +53,8 @@ jobs:
           ls src | head -20
           test -f src/pubspec.yaml
           # لقطة بأصول الريبو نفسه قبل أي طبقة، عشان نعرف بالأرقام إيه اللي بتيجي من بره
-          ( cd src && find assets -type f | sort ) > assets-from-repo.txt
-          echo "asset files carried by the source tree: $(wc -l < assets-from-repo.txt)"
+          ( cd src && find assets -type f | sort ) > "$GITHUB_WORKSPACE/assets-from-repo.txt"
+          echo "asset files carried by the source tree: $(wc -l < "$GITHUB_WORKSPACE/assets-from-repo.txt")"
 
       - name: Pull the private build assets
         working-directory: src
@@ -326,11 +326,13 @@ jobs:
           PY
           wc -l apk-inventory-*.tsv hadith-inventory-*.tsv
           echo "--- where the assets come from"
-          find assets -type f | sort > assets-after-layers.txt
-          echo "asset files carried by the source tree (repo):  $(wc -l < assets-from-repo.txt)"
-          echo "asset files present after the layers:          $(wc -l < assets-after-layers.txt)"
-          echo "added only by the tar layer:                   $(comm -13 assets-from-repo.txt assets-after-layers.txt | wc -l)"
-          echo "present in both (tar overwrites repo copy):    $(comm -12 assets-from-repo.txt assets-after-layers.txt | wc -l)"
+          find assets -type f | sort > "$GITHUB_WORKSPACE/assets-after-layers.txt"
+          A="$GITHUB_WORKSPACE/assets-from-repo.txt"; B="$GITHUB_WORKSPACE/assets-after-layers.txt"
+          test -s "$A" || { echo "::error::the source-tree asset snapshot is missing"; exit 1; }
+          echo "asset files carried by the source tree (repo):  $(wc -l < "$A")"
+          echo "asset files present after the layers:          $(wc -l < "$B")"
+          echo "added only by the tar layer:                   $(comm -13 "$A" "$B" | wc -l)"
+          echo "present in both (tar overwrites the repo copy): $(comm -12 "$A" "$B" | wc -l)"
 
       # حزمة الحديث: البوابة بتتحقق من علامة v15 (space_before_punct) + 47 ملف
       # + 15 كتاب + 81637 سجل، وهاش كل كتاب مشحون بعد فك الضغط مطابق للمانيفست.
