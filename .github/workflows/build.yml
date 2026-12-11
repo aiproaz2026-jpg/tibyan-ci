@@ -189,6 +189,17 @@ jobs:
           ls -la packages/nebras_tafsir_hadith_search/assets/index/ths.index.gz
           test -s packages/nebras_tafsir_hadith_search/assets/index/ths.index.gz || { echo "::error::ths.index.gz is missing: the APK would ship without search"; exit 1; }
 
+      # test/support/font_guard.dart بيقرا الخطوط من مسار مطلق على جهاز صاحب الكود:
+      # /downloads/nibras/flutter_app — بنعمل نفس المسار في الـrunner كـsymlink للشجرة.
+      - name: Accommodate the tests' hard-coded font root
+        working-directory: src
+        run: |
+          set -euo pipefail
+          echo "font_guard expects /downloads/nibras/flutter_app"
+          sudo mkdir -p /downloads/nibras
+          sudo ln -sfn "$PWD" /downloads/nibras/flutter_app
+          ls -l /downloads/nibras/flutter_app/assets/fonts/ScheherazadeNew-Regular.ttf /downloads/nibras/flutter_app/assets/fonts/KFGQPC_Hafs_V30.ttf
+
       # بوابة التيستات: القايمة المحددة بس هي اللي بتوقف البناء.
       - name: Test gate (blocking)
         working-directory: src
