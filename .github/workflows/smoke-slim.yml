@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           api="https://api.github.com/repos/${PRIVATE_REPO}"
           curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${ASSETS_TAG}" -o release.json
-          for f in tibyan-assets.tar.gz signing.tar.gz; do
+          for f in tibyan-assets.tar.gz signing.tar.gz extra-assets.zip; do
             id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))")
             test -n "$id" || { echo "::error::asset $f missing on tag ${ASSETS_TAG}"; exit 1; }
             curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
@@ -60,6 +60,7 @@ jobs:
           done
           tar xzf tibyan-assets.tar.gz -C src
           tar xzf signing.tar.gz -C src
+          unzip -o -q extra-assets.zip -d src
 
       - name: Strip the heavy assets (keep every declared directory non-empty)
         working-directory: src
@@ -79,9 +80,8 @@ jobs:
           strip assets/mushaf_backup
           strip assets/tafsir
           strip assets/hadith
-          strip assets/stories-kids
+          strip assets/stories
           strip assets/video
-          strip assets/translations
           echo "assets before: ${before} MB, after: $(du -sm assets | cut -f1) MB"
           du -sm assets/* | sort -rn | awk 'NR<=8'
 
