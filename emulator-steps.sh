@@ -66,7 +66,7 @@ adb shell am start -W -n "$PKG/$ACT" | tee start.log
 adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "${RECORD_SECONDS:-45}" /sdcard/demo.mp4 > record.log 2>&1 &
 RECPID=$!
 
-while read -r cmd a b c d e; do
+while read -r cmd a b c d e <&3; do
   case "$cmd" in
     ''|'#'*) continue ;;
     wait) echo "wait $a"; sleep "$(python3 -c "print(int('$a')/1000)")" ;;
@@ -82,7 +82,7 @@ while read -r cmd a b c d e; do
     media) echo "media dump $a"; adb shell dumpsys media_session > "media-$a.txt" 2>&1 || true; adb shell dumpsys audio > "audio-$a.txt" 2>&1 || true ;;
     *) echo "unknown step: $cmd" ;;
   esac
-done < steps.txt
+done 3< steps.txt
 
 wait $RECPID || true
 adb pull /sdcard/demo.mp4 demo.mp4 || true
