@@ -231,6 +231,23 @@ jobs:
           sha256sum "$APK" | tee apk-sha256.txt
           { echo "### APK"; echo "- size: $(du -h "$APK" | cut -f1)"; echo "- bytes: $(stat -c%s "$APK")"; echo "- sha256: $(cut -d' ' -f1 apk-sha256.txt)"; echo "- assets in APK: $total (pages $pages / fonts $fonts / tafsir $tafsir)"; } >> "$GITHUB_STEP_SUMMARY"
 
+      # الأذان في قناة الإشعار بيتجاب بالاسم وقت التشغيل، مش بـR.raw، فمفيش خطأ بناء لو ناقص.
+      - name: Verify the APK carries res/raw/azan
+        working-directory: src
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          echo "--- every azan entry in the APK"
+          unzip -l "$APK" | grep -i azan || true
+          echo "--- every res/raw entry in the APK"
+          unzip -l "$APK" | grep -i 'res/raw' || true
+          if unzip -l "$APK" | grep -qE 'res/raw/azan(\.mp3)?$'; then
+            echo "res/raw/azan is present"
+          else
+            echo "::error::APK has no res/raw/azan: the adhan notification sound silently falls back to the default tone"
+            exit 1
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: nibras-release
