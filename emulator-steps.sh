@@ -20,19 +20,24 @@ if [ -n "${STEPS:-}" ]; then
   printf '%s\n' "$STEPS" | tr ';' '\n' > steps.txt
 else
   cat > steps.txt <<'STEPS'
-wait 25000
-anr 20-start
-dump 20-start
-tap 30 58
-wait 3000
-dump 21-menu
-thumb 21-menu
+wait 30000
+anr 00-start
+shot 00-start
 keyevent 4
-wait 2000
-tap 132 58
-wait 3000
-dump 22-ayah
-thumb 22-ayah
+wait 4000
+anr 01-home
+shot 01-home
+dump 01-home
+tapdesc المصحف
+wait 4000
+shot 02-mushaf
+tapdesc الأذكار
+wait 4000
+shot 03-adhkar
+tapdesc الإعدادات
+wait 4000
+shot 04-settings
+anr 04-settings
 STEPS
 fi
 
@@ -70,6 +75,23 @@ RECPID=$!
 adb shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
 adb shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
 sleep 2
+cat > tapby.py <<'ZZPY'
+import sys, re, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    root = ET.parse('/tmp/u.xml').getroot()
+except Exception:
+    sys.exit(4)
+for n in root.iter('node'):
+    a = n.attrib
+    t = (a.get('text') or '').strip()
+    d = (a.get('content-desc') or '').strip()
+    if want in t or want in d:
+        x1, y1, x2, y2 = map(int, re.findall(r'-?\d+', a['bounds']))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        sys.exit(0)
+sys.exit(3)
+ZZPY
 while read -r cmd a b c d e <&3; do
   case "$cmd" in
     ''|'#'*) continue ;;
@@ -81,7 +103,8 @@ while read -r cmd a b c d e <&3; do
     shot) echo "shot $a"; adb exec-out screencap -p > "shot-$a.png"; ls -l "shot-$a.png" ;;
     dump) echo "dump $a"; : > "dump-$a.log"; for i in 1 2 3 4; do adb shell uiautomator dump --compressed /sdcard/ui.xml >> "dump-$a.log" 2>&1 && break; sleep 2; done; adb pull /sdcard/ui.xml "ui-$a.xml" >> "dump-$a.log" 2>&1 || true; cat "dump-$a.log" || true; ls -l "ui-$a.xml" 2>&1 || true ;;
     thumb) echo "thumb $a"; PREV=$(adb shell wm size | tr -d "\r" | sed "s/.*: //"); echo "prev size=$PREV"; adb shell wm size 270x480; sleep 3; adb exec-out screencap -p > "shot-x$a.png"; adb shell wm size "$PREV"; sleep 3; ls -l "shot-x$a.png" || true ;;
-    anr) echo "anr $a"; adb shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true; sleep 1; adb shell uiautomator dump --compressed /sdcard/chk.xml >/dev/null 2>&1 || true; adb pull /sdcard/chk.xml "chk-$a.xml" >/dev/null 2>&1 || true; if grep -q "responding" "chk-$a.xml" 2>/dev/null; then echo "ANR dialog still present"; else echo "no ANR dialog"; fi ;;
+    anr) echo "anr $a"; adb shell uiautomator dump --compressed /sdcard/chk.xml >/dev/null 2>&1 || true; adb pull /sdcard/chk.xml "chk-$a.xml" >/dev/null 2>&1 || true; if grep -q "responding" "chk-$a.xml" 2>/dev/null; then echo "ANR-DIALOG-PRESENT"; else echo "no ANR dialog"; fi ;;
+    tapdesc) echo "tapdesc $a"; adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true; adb pull /sdcard/ui.xml /tmp/u.xml >/dev/null 2>&1 || true; if XY=$(python3 tapby.py "$a"); then echo "tap $XY"; adb shell input tap $XY; sleep 1; else echo "LABEL-NOT-FOUND: $a"; fi ;;
     focus) echo "focus $a"; adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' > "focus-$a.txt" || true; cat "focus-$a.txt" || true ;;
     logcat-clear) adb logcat -c ;;
     media) echo "media dump $a"; adb shell dumpsys media_session > "media-$a.txt" 2>&1 || true; adb shell dumpsys audio > "audio-$a.txt" 2>&1 || true ;;
@@ -105,7 +128,7 @@ grep -E 'FATAL EXCEPTION|AndroidRuntime' logcat.txt | head -20 || true
 
 # only shots named x<something> are exported as base64: the run log is
 # virtualised, so a long log cannot be read back reliably
-for f in shot-x*.png; do
+for f in shot-*.png; do
   [ -f "$f" ] || continue
   echo "=== B64_START $f"
   if command -v convert >/dev/null 2>&1; then
