@@ -66,6 +66,11 @@ jobs:
           PKG=$(aapt dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
           ACT=$(aapt dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
           echo "package=$PKG activity=$ACT" | tee launch-target.txt
+          # توقيت المدينة: بنظبط الجهاز على القاهرة عشان أرقام المواقيت تتحقق.
+          adb root > /dev/null 2>&1 || true
+          sleep 3
+          adb shell setprop persist.sys.timezone Africa/Cairo || echo "::warning::could not set the timezone"
+          sleep 2
           echo "device date: $(adb shell date 2>&1 | tr -d '\r')" | tee device-clock.txt
           echo "device tz: $(adb shell getprop persist.sys.timezone 2>&1 | tr -d '\r')" | tee -a device-clock.txt
           adb logcat -c || true
