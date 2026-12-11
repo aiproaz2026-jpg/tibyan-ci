@@ -179,6 +179,13 @@ jobs:
           flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log
           echo "analyze ok"
 
+      # أي تيست فاشل بيوقف البناء.
+      - name: Test
+        working-directory: src
+        run: |
+          set -o pipefail
+          flutter test --reporter expanded 2>&1 | tee test.log
+
       - name: Build release APK (arm64 + x64)
         working-directory: src
         run: |
