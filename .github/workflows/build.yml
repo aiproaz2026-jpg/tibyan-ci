@@ -477,7 +477,7 @@ jobs:
     # الإيموليتور x86_64: بناء arm64 فقط مش هيتسطّب عليه، فبنشغّل الاختبار لما x64 موجود.
     if: ${{ contains(inputs.target_platform || 'android-arm64,android-x64', 'x64') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       RECORD_SECONDS: ${{ inputs.record_seconds || '30' }}
     steps:
@@ -502,20 +502,28 @@ jobs:
           yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
           printf 'y\n%.0s' $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || { echo "::error::sdkmanager --install failed"; tail -40 sdk.log; exit 1; }
           echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" -d pixel_5 --force
-          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 > emulator.log 2>&1 &
-          adb wait-for-device
-          timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          echo "[$(date -u +%H:%M:%S)] creating the AVD with a larger data partition"
+          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 8192 > emulator.log 2>&1 &
+          echo "[$(date -u +%H:%M:%S)] waiting for the device to appear"
+          timeout 300 adb wait-for-device || { echo "::error::adb never saw a device"; tail -60 emulator.log; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] device up, waiting for boot_completed"
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done' || { echo "::error::the emulator never finished booting"; tail -60 emulator.log; adb devices -l || true; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] boot completed"
           adb exec-out screencap -p > shot-00-boot.png || true
           adb shell wm size 540x960
           adb shell wm density 240
           adb shell settings put global window_animation_scale 1
           adb shell input keyevent 82 || true
-          adb install -r -t "$APK" | tee install.log
+          echo "[$(date -u +%H:%M:%S)] installing the APK ($(stat -c%s "$APK") bytes)"
+          timeout 900 adb install -r -t --no-streaming "$APK" 2>&1 | tee install.log || { echo "::error::adb install failed"; adb shell df -h /data || true; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] installed"
           PKG=$(aapt dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
           ACT=$(aapt dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
           echo "package=$PKG activity=$ACT" | tee launch-target.txt
           adb logcat -c
-          adb shell am start -W -n "$PKG/$ACT" | tee start.log
+          echo "[$(date -u +%H:%M:%S)] launching $PKG/$ACT"
+          timeout 300 adb shell am start -W -n "$PKG/$ACT" 2>&1 | tee start.log || { echo "::error::am start failed"; adb logcat -d | grep -iE 'FATAL|AndroidRuntime|E/flutter' | head -40 || true; exit 1; }
+          echo "[$(date -u +%H:%M:%S)] launched"
           sleep 25
           adb exec-out screencap -p > shot-01-home.png
           adb shell pidof "$PKG" | tee pid.txt || true
