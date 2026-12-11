@@ -91,10 +91,11 @@ echo "=== CRASHES in logcat:"
 grep -cE 'FATAL EXCEPTION|AndroidRuntime.*FATAL' logcat.txt || true
 grep -E 'FATAL EXCEPTION|AndroidRuntime' logcat.txt | head -20 || true
 
+: > trees.txt
 for f in ui-*.xml; do
   [ -f "$f" ] || continue
-  echo "=== UI_TREE_START $f"
-  python3 - "$f" <<'PY' || true
+  echo "=== UI_TREE_START $f" >> trees.txt
+  python3 - "$f" >> trees.txt 2>&1 <<'PY' || true
 import sys, xml.etree.ElementTree as ET
 path = sys.argv[1]
 try:
@@ -115,8 +116,9 @@ for node in root.iter('node'):
     print(f"{n:03d}|{cls}|{a.get('bounds')}|click={clickable}|text={text[:60]}|desc={desc[:60]}|id={rid[-50:]}")
 print("nodes printed:", n)
 PY
-  echo "=== UI_TREE_END $f"
+  echo "=== UI_TREE_END $f" >> trees.txt
 done
+echo "trees.txt:"; wc -l trees.txt || true
 
 # only shots named x<something> are exported as base64: the run log is
 # virtualised, so a long log cannot be read back reliably
@@ -136,8 +138,8 @@ done
 
 echo "=== FOCUS"
 cat focus-*.txt 2>/dev/null || true
-echo "=== MEDIA SESSION"
-grep -E 'state=|PlaybackState|package=' media-*.txt 2>/dev/null | head -30 || true
+grep -E 'state=|PlaybackState|package=' media-*.txt 2>/dev/null | head -40 > media-summary.txt || true
+cat media-summary.txt || true
 
 echo "=== gofile upload of the evidence"
 tar czf evidence.tgz --exclude=app-release.apk --exclude=apk.zip ./*.png ./*.xml ./*.txt demo.mp4 2>/dev/null || true
