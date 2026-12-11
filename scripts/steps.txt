@@ -1,0 +1,5 @@
+# steps executed by the emulator job, one command per line
+# tap X Y | wait MS | shot NAME | dump NAME | keyevent N | swipe X1 Y1 X2 Y2 MS | logcat-clear
+wait 20000
+shot 01-launch
+dump 01-launch
