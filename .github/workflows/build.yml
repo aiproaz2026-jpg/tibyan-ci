@@ -542,12 +542,10 @@ jobs:
           sleep 25
           adb exec-out screencap -p > shot-01-home.png
           adb shell pidof "$PKG" | tee pid.txt || true
-          adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "$RECORD_SECONDS" /sdcard/demo.mp4 > record.log 2>&1 &
-          sleep 2
-          adb exec-out screencap -p > shot-02.png
-          sleep 6
-          adb exec-out screencap -p > shot-03-still.png
-          wait || true
+          # مفيش تسجيل في الخلفية: `wait` على screenrecord ممكن يعلّق للأبد (حصل فعلًا
+          # وخلّى الخطوة تاخد ساعة كاملة رغم إن كل حاجة قبلها نجحت). تسجيل محدود بالمدة.
+          timeout 90 adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "$RECORD_SECONDS" /sdcard/demo.mp4 > record.log 2>&1 || echo "::warning::screenrecord did not finish cleanly"
+          adb exec-out screencap -p > shot-02.png || true
           timeout 180 adb pull /sdcard/demo.mp4 demo.mp4 || true
           ls -l demo.mp4 || true
           echo "[$(date -u +%H:%M:%S)] pulling the log"
