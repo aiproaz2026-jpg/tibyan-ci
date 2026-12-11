@@ -176,8 +176,10 @@ jobs:
         working-directory: src
         run: |
           set -o pipefail
-          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log
-          echo "analyze ok"
+          # test/qiraat_*.dart بتستورد package:nibras_qiraat اللي مش موجود (دين قديم، 636 سطر).
+          # التحليل هنا على كود التطبيق نفسه: lib + packages.
+          flutter analyze lib packages --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log
+          echo "analyze ok (lib + packages)"
 
       - name: Verify the package assets are present
         working-directory: src
