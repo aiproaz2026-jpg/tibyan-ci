@@ -84,7 +84,8 @@ jobs:
           echo "after layer: $(find assets -type f | wc -l) files"
           echo "stories-kids files: $(find assets/stories-kids -type f 2>/dev/null | wc -l)"
           echo "data files: $(find assets/data -type f 2>/dev/null | wc -l)"
-          for f in assets/data/daily_ayah_366.json assets/data/daily_hadith_366.json assets/fonts/SubsetCJK-DroidSansFallback.ttf; do
+          echo "stories-kids webp: $(find assets/stories-kids -name '*.webp' 2>/dev/null | wc -l)"
+          for f in assets/stories-kids/kids_stories.json assets/stories-kids/01/1.webp assets/data/daily_ayah_366.json assets/data/daily_hadith_366.json assets/fonts/SubsetCJK-DroidSansFallback.ttf; do
             if [ -f "$f" ]; then echo "present: $f ($(stat -c%s "$f") bytes)"; else echo "::error::missing after layer: $f"; exit 1; fi
           done
           du -sh assets
