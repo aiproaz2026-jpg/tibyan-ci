@@ -457,8 +457,9 @@ jobs:
               problems.append('missing ' + a)
           q = sorted(n for n in names if n.startswith(B + 'data/qiraat/') and n.endswith('.json.gz'))
           print('qiraat shards:', len(q), [x.split('/')[-1] for x in q])
-          if len(q) < 9:
-              problems.append(f'only {len(q)} qiraat .json.gz files')
+          # تمان روايات (حفص · ورش · قالون · شعبة · الدوري · السوسي · البزي · قنبل)
+          if len(q) < 8:
+              problems.append(f'only {len(q)} qiraat .json.gz files, expected 8')
           k = sorted(n for n in names if n.startswith(B + 'fonts/kfgqpc/'))
           print('kfgqpc fonts:', len(k), [x.split('/')[-1] for x in k])
           if len(k) != 8:
