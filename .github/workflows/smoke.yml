@@ -1,0 +1,112 @@
+name: Emulator smoke test (existing APK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build run id that holds the nibras-release artifact (empty = latest successful build)'
+        required: false
+        default: ''
+      record_seconds:
+        description: 'screenrecord duration'
+        required: false
+        default: '40'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RUN_ID: ${{ inputs.run_id }}
+      RECORD_SECONDS: ${{ inputs.record_seconds || '40' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the APK from the build run
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api/actions/workflows/build.yml/runs?status=success&per_page=1" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d['workflow_runs'][0]['id'] if d.get('workflow_runs') else '')")
+          fi
+          test -n "$RUN_ID" || { echo "::error::no successful build run found"; exit 1; }
+          echo "using build run $RUN_ID"
+          aid=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api/actions/runs/$RUN_ID/artifacts" | python3 -c "import sys,json;d=json.load(sys.stdin);print(next((a['id'] for a in d.get('artifacts',[]) if a['name']=='nibras-release'),''))")
+          test -n "$aid" || { echo "::error::artifact nibras-release not found on run $RUN_ID"; exit 1; }
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$api/actions/artifacts/$aid/zip" -o apk.zip
+          unzip -o -q apk.zip
+          ls -l
+          sha256sum app-release.apk | tee apk-sha256.txt
+          echo "APK bytes: $(stat -c%s app-release.apk)"
+
+      - name: Boot emulator, install, run the scripted steps
+        run: |
+          set -euo pipefail
+          APK=app-release.apk
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          yes | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1
+          echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" -d pixel_5 --force
+          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 > emulator.log 2>&1 &
+          adb wait-for-device
+          timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          adb shell wm size 540x960
+          adb shell wm density 240
+          adb shell settings put global window_animation_scale 1
+          adb shell input keyevent 82 || true
+          adb install -r -t "$APK" | tee install.log
+          PKG=$(aapt dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$(aapt dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "package=$PKG activity=$ACT" | tee launch-target.txt
+          adb logcat -c
+          adb shell am start -W -n "$PKG/$ACT" | tee start.log
+          adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "$RECORD_SECONDS" /sdcard/demo.mp4 > record.log 2>&1 &
+          RECPID=$!
+          n=0
+          while read -r cmd a b c d e; do
+            case "$cmd" in
+              ''|'#'*) continue ;;
+              wait) echo "wait $a"; sleep "$(python3 -c "print(int('$a')/1000)")" ;;
+              tap) echo "tap $a $b"; adb shell input tap "$a" "$b"; sleep 1 ;;
+              swipe) echo "swipe $a $b $c $d $e"; adb shell input swipe "$a" "$b" "$c" "$d" "${e:-300}"; sleep 1 ;;
+              keyevent) echo "keyevent $a"; adb shell input keyevent "$a"; sleep 1 ;;
+              shot) n=$((n+1)); echo "shot $a"; adb exec-out screencap -p > "shot-$a.png" ;;
+              dump) echo "dump $a"; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "ui-$a.xml" >/dev/null 2>&1 || true ;;
+              logcat-clear) adb logcat -c ;;
+              media) echo "media dump $a"; { adb shell dumpsys media_session > "media-$a.txt" 2>&1 || true; adb shell dumpsys audio > "audio-$a.txt" 2>&1 || true; } ;;
+              *) echo "unknown step: $cmd" ;;
+            esac
+          done < scripts/steps.txt
+          wait $RECPID || true
+          adb pull /sdcard/demo.mp4 demo.mp4 || true
+          adb logcat -d > logcat.txt
+          adb shell pidof "$PKG" > pid.txt || true
+          ls -l *.png demo.mp4 2>/dev/null || true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-evidence
+          path: |
+            demo.mp4
+            shot-*.png
+            ui-*.xml
+            media-*.txt
+            audio-*.txt
+            logcat.txt
+            start.log
+            install.log
+            launch-target.txt
+            pid.txt
+            emulator.log
+            apk-sha256.txt
+          if-no-files-found: warn
+          retention-days: 30
