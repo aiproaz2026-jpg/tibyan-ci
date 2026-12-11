@@ -35,6 +35,10 @@ on:
         description: 'Expected number of file entries in the pack manifest (grows with the pack)'
         required: false
         default: '47'
+      run_full_suite:
+        description: 'Run the informational full test suite (slow, noisy). Off by default; the blocking gate always runs.'
+        required: false
+        default: 'false'
 
 permissions:
   contents: read
@@ -680,7 +684,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Full test suite (informational)
+      - name: Full test suite (informational, only when run_full_suite=true)
+        if: ${{ inputs.run_full_suite == 'true' }}
         working-directory: src
         continue-on-error: true
         run: |
@@ -765,13 +770,31 @@ jobs:
           # وخلّى الخطوة تاخد ساعة كاملة رغم إن كل حاجة قبلها نجحت). تسجيل محدود بالمدة.
           timeout 90 adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "$RECORD_SECONDS" /sdcard/demo.mp4 > record.log 2>&1 || echo "::warning::screenrecord did not finish cleanly"
           adb exec-out screencap -p > shot-02.png || true
+          # بوابة الدخول: ندوس «دخول كضيف» ونتأكد إن التطبيق بيعدّيها للمصحف
+          # (التطبيق بيفتح على المصحف، وسهم الرجوع بيوصل للرئيسية).
+          echo "[$(date -u +%H:%M:%S)] tapping the guest button"
+          timeout 60 adb shell input tap 270 846 || echo "::warning::the guest tap did not go through"
+          sleep 8
+          adb exec-out screencap -p > shot-03-after-guest.png || true
+          adb shell pidof "$PKG" | tee pid-after-guest.txt || true
+          echo "[$(date -u +%H:%M:%S)] tapping the mushaf back arrow to reach the home screen"
+          timeout 60 adb shell input tap 40 110 || echo "::warning::the back tap did not go through"
+          sleep 5
+          adb exec-out screencap -p > shot-04-home.png || true
+          adb shell pidof "$PKG" | tee pid-home.txt || true
           timeout 180 adb pull /sdcard/demo.mp4 demo.mp4 || true
           ls -l demo.mp4 || true
           echo "[$(date -u +%H:%M:%S)] pulling the log"
           timeout 180 adb logcat -d > logcat.txt || echo "::warning::logcat -d failed"
           echo "[$(date -u +%H:%M:%S)] log pulled"
           grep -iE "FATAL EXCEPTION|E/AndroidRuntime|E/flutter|ANR in" logcat.txt | head -40 || true
+          FATALS=$(grep -c "FATAL EXCEPTION" logcat.txt || true)
+          ANRS=$(grep -cE "ANR in com\.tibyan\.app" logcat.txt || true)
+          echo "fatal exceptions: $FATALS · ANRs in com.tibyan.app: $ANRS"
           test -s pid.txt || { echo "::error::app process not running"; exit 1; }
+          test -s pid-after-guest.txt || { echo "::error::the app process died after the guest tap"; exit 1; }
+          test "$FATALS" -eq 0 || { echo "::error::the app threw a fatal exception during the smoke test"; grep -n "FATAL EXCEPTION" logcat.txt | head -20; exit 1; }
+          test "$ANRS" -eq 0 || { echo "::error::the app ANR'd during the smoke test"; grep -nE "ANR in com\.tibyan\.app" logcat.txt | head -20; exit 1; }
 
       - name: Upload evidence
         if: always()
@@ -781,6 +804,7 @@ jobs:
           path: |
             demo.mp4
             shot-*.png
+            pid-*.txt
             logcat.txt
             start.log
             install.log
