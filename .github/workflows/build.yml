@@ -31,6 +31,10 @@ on:
         description: 'Expected number of hadith records in the pack'
         required: false
         default: '81637'
+      hadith_files:
+        description: 'Expected number of file entries in the pack manifest (grows with the pack)'
+        required: false
+        default: '47'
 
 permissions:
   contents: read
@@ -50,6 +54,7 @@ jobs:
       HADITH_EXPECTED: ${{ inputs.hadith_expected || 'a216283d0e9334366ec60b53570351aa7c1460c6294124dfe56219bfe1ddf8a8' }}
       HADITH_BOOKS: ${{ inputs.hadith_books || '15' }}
       HADITH_RECORDS: ${{ inputs.hadith_records || '81637' }}
+      HADITH_FILES: ${{ inputs.hadith_files || '47' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
       - name: Record the private source commit being built
@@ -168,8 +173,13 @@ jobs:
           print('index tafsirDocs :', idx.get('tafsirDocs'), '| docs:', idx.get('docs'))
           print('index bytes      :', idx.get('indexBytes'), '/ gz', idx.get('indexGzipBytes'))
           problems = []
+          pack_records = pack.get('total_records')
+          if pack_records != want:
+              problems.append(f'the pack manifest total_records {pack_records} != HADITH_RECORDS {want}')
           if idx.get('hadithDocs') != want:
               problems.append(f'index hadithDocs {idx.get("hadithDocs")} != the pack records {want}')
+          if idx.get('hadithDocs') != pack_records:
+              problems.append(f'index hadithDocs {idx.get("hadithDocs")} != the pack manifest total_records {pack_records}')
           if not built:
               problems.append('the rebuilt index manifest has no builtAt')
           elif frozen and built[:10] < frozen[:10]:
@@ -397,8 +407,9 @@ jobs:
           echo "added only by the tar layer:                   $(comm -13 "$A" "$B" | wc -l)"
           echo "present in both (tar overwrites the repo copy): $(comm -12 "$A" "$B" | wc -l)"
 
-      # حزمة الحديث: البوابة بتتحقق من علامة v15 (space_before_punct) + 47 ملف
-      # + 15 كتاب + 81637 سجل، وهاش كل كتاب مشحون بعد فك الضغط مطابق للمانيفست.
+      # حزمة الحديث: البوابة بتتحقق من علامة space_before_punct + عدد الملفات
+      # + عدد الكتب + عدد السجلات، وكلها بتيجي من مدخلات الـdispatch مش من أرقام
+      # مكتوبة هنا. وهاش كل كتاب مشحون بعد فك الضغط مطابق للمانيفست نفسه.
       # البصمة المركّبة الواحدة اتقرر عدم الاعتماد عليها: ١٥ هاش مطابق للمانيفست
       # دليل أقوى وأقبل للإثبات من رقم مركّب يعتمد على ترتيب وفاصل.
       - name: hadith-pack (v15 markers and per-book hashes from the APK)
@@ -424,8 +435,9 @@ jobs:
           problems = []
           if 'space_before_punct' not in d:
               problems.append('space_before_punct missing (that key exists in v15 only)')
-          if len(files) != 47:
-              problems.append(f'files has {len(files)} entries, expected 47')
+          want_files = int(os.environ.get('HADITH_FILES') or 0)
+          if want_files and len(files) != want_files:
+              problems.append(f'files has {len(files)} entries, expected {want_files} (HADITH_FILES)')
           want_books = int(os.environ.get('HADITH_BOOKS') or 0)
           want_records = int(os.environ.get('HADITH_RECORDS') or 0)
           if len(books) != want_books:
@@ -458,7 +470,7 @@ jobs:
               '\n'.join(f'{n}:{h_dec[n]}' for n in sorted(h_dec)).encode()
           ).hexdigest()
           expected = (os.environ.get('HADITH_EXPECTED') or '').strip()
-          print('composite fingerprint (15 books, sorted name:sha256):', composite)
+          print(f'composite fingerprint ({len(h_dec)} books, sorted name:sha256):', composite)
           print('expected (HADITH_EXPECTED):', expected or '(not set)')
           print('known v13:   ', '3ee0bcfa34baf5bce6b013ba31a6972716606f1ea51686597caad9ad2154d21b')
           if composite == '3ee0bcfa34baf5bce6b013ba31a6972716606f1ea51686597caad9ad2154d21b':
