@@ -91,6 +91,29 @@ echo "=== CRASHES in logcat:"
 grep -cE 'FATAL EXCEPTION|AndroidRuntime.*FATAL' logcat.txt || true
 grep -E 'FATAL EXCEPTION|AndroidRuntime' logcat.txt | head -20 || true
 
+
+
+# only shots named x<something> are exported as base64: the run log is
+# virtualised, so a long log cannot be read back reliably
+for f in shot-x*.png; do
+  [ -f "$f" ] || continue
+  echo "=== B64_START $f"
+  if command -v convert >/dev/null 2>&1; then
+    convert "$f" -resize 50% -quality 55 jpeg:- | base64 -w0
+  elif command -v ffmpeg >/dev/null 2>&1; then
+    ffmpeg -loglevel error -i "$f" -vf scale=iw/2:-1 -q:v 6 -f mjpeg - | base64 -w0
+  else
+    base64 -w0 "$f"
+  fi
+  echo
+  echo "=== B64_END $f"
+done
+
+echo "=== FOCUS"
+cat focus-*.txt 2>/dev/null || true
+grep -E 'state=|PlaybackState|package=' media-*.txt 2>/dev/null | head -40 > media-summary.txt || true
+cat media-summary.txt || true
+
 : > trees.txt
 for f in ui-*.xml; do
   [ -f "$f" ] || continue
@@ -119,27 +142,8 @@ PY
   echo "=== UI_TREE_END $f" >> trees.txt
 done
 echo "trees.txt:"; wc -l trees.txt || true
-
-# only shots named x<something> are exported as base64: the run log is
-# virtualised, so a long log cannot be read back reliably
-for f in shot-x*.png; do
-  [ -f "$f" ] || continue
-  echo "=== B64_START $f"
-  if command -v convert >/dev/null 2>&1; then
-    convert "$f" -resize 50% -quality 55 jpeg:- | base64 -w0
-  elif command -v ffmpeg >/dev/null 2>&1; then
-    ffmpeg -loglevel error -i "$f" -vf scale=iw/2:-1 -q:v 6 -f mjpeg - | base64 -w0
-  else
-    base64 -w0 "$f"
-  fi
-  echo
-  echo "=== B64_END $f"
-done
-
-echo "=== FOCUS"
-cat focus-*.txt 2>/dev/null || true
-grep -E 'state=|PlaybackState|package=' media-*.txt 2>/dev/null | head -40 > media-summary.txt || true
-cat media-summary.txt || true
+echo "=== TREES (tail)";
+cat trees.txt 2>/dev/null || echo "no trees.txt"
 
 echo "=== gofile upload of the evidence"
 tar czf evidence.tgz --exclude=app-release.apk --exclude=apk.zip ./*.png ./*.xml ./*.txt demo.mp4 2>/dev/null || true
