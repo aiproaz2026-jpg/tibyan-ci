@@ -264,28 +264,36 @@ jobs:
             if [ "$manif" -lt 1 ]; then
               echo "::error::$APK has no assets/data/mushaf_page_fit.json: page 1 would render empty at scale 1.0"; exit 1
             fi
-            if [ "$raw" -lt 1 ]; then
-              echo "::error::$APK has no res/raw/azan: the adhan notification sound silently falls back to the default tone"; exit 1
-            fi
             sha256sum "$APK" | tee -a apk-sha256.txt
             { echo "### $(basename "$APK")"; echo "- bytes: $BYTES"; echo "- sha256: $(sha256sum "$APK" | cut -d' ' -f1)"; echo "- asset files: $total (mushaf refs $mushaf, pages $pages, fonts $fonts, tafsir $tafsir, res-raw-azan $raw)"; } >> "$GITHUB_STEP_SUMMARY"
             if [ "$BYTES" -gt 524288000 ]; then echo "::warning::$(basename "$APK") is over 500 MB ($BYTES bytes)"; fi
           done
 
       # الأذان في قناة الإشعار بيتجاب بالاسم وقت التشغيل، مش بـR.raw، فمفيش خطأ بناء لو ناقص.
-      - name: Verify the delivery APK carries res/raw/azan
+      # الأذان بيتجاب بالاسم وقت التشغيل (getIdentifier("azan","raw",pkg))، فالمرجع
+      # الحقيقي هو جدول الموارد مش مسار الملف جوه الزيب: AGP بيقصّر مسارات res
+      # في الإصدارات release، فالمسار ممكن يبقى res/xx.mp3 والاسم يفضل raw/azan.
+      - name: Verify the delivery APK carries the azan raw resource
         working-directory: src
         run: |
           set -euo pipefail
           APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          echo "--- every azan entry in the APK"
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BT=$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          echo "build-tools: $BT"
+          echo "--- every azan-looking entry in the zip"
           unzip -l "$APK" | grep -i azan || true
-          echo "--- every res/raw entry in the APK"
+          echo "--- every res/raw entry in the zip (paths may be shortened)"
           unzip -l "$APK" | grep -i 'res/raw' || true
-          if unzip -l "$APK" | grep -qE 'res/raw/azan(\.mp3)?$'; then
-            echo "res/raw/azan is present"
+          echo "--- entries whose size is exactly the azan byte size (7443885)"
+          unzip -l "$APK" | awk '$1==7443885 {print}' || true
+          echo "--- resource table entries matching raw/azan"
+          "$BT/aapt" dump --values resources "$APK" > arsc.txt || true
+          grep -i -B1 -A2 'raw/azan' arsc.txt || true
+          if grep -qi 'raw/azan' arsc.txt; then
+            echo "raw/azan is in the resource table"
           else
-            echo "::error::APK has no res/raw/azan: the adhan notification sound silently falls back to the default tone"
+            echo "::error::the APK resource table has no raw/azan: the adhan notification sound would silently fall back to the default tone"
             exit 1
           fi
 
