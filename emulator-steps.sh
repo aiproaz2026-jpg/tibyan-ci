@@ -112,7 +112,9 @@ PY
   echo "=== UI_TREE_END $f"
 done
 
-for f in shot-*.png; do
+# only shots named x<something> are exported as base64: the run log is
+# virtualised, so a long log cannot be read back reliably
+for f in shot-x*.png; do
   [ -f "$f" ] || continue
   echo "=== B64_START $f"
   if command -v convert >/dev/null 2>&1; then
