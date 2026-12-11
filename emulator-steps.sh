@@ -3,8 +3,10 @@
 # android-emulator-runner runs every line of its `script:` input in its own
 # /usr/bin/sh, so the whole procedure lives in this one file.
 #
-# Evidence is uploaded to gofile at the end so it can be fetched without a
-# GitHub token (artifact downloads need auth; this does not).
+# Evidence comes out three ways because the obvious ones need credentials:
+#  - a compact UI tree printed to the run log
+#  - the screenshots as base64 JPEG between markers, printed to the run log
+#  - an anonymous gofile upload (upload works for guests; download does not)
 set -euo pipefail
 
 SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
@@ -12,7 +14,10 @@ AAPT=$(ls -d "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1 || true)
 echo "sdk=$SDK aapt=${AAPT:-none}"
 export PATH="$SDK/platform-tools:$SDK/emulator:$PATH"
 
-cat > steps.txt <<'STEPS'
+if [ -n "${STEPS:-}" ]; then
+  printf '%s\n' "$STEPS" > steps.txt
+else
+  cat > steps.txt <<'STEPS'
 wait 25000
 shot 01-launch
 dump 01-launch
@@ -22,6 +27,7 @@ shot 02-launch-5s
 dump 02-launch-5s
 media 02-launch-5s
 STEPS
+fi
 
 echo "--- steps"
 cat steps.txt
@@ -57,6 +63,7 @@ while read -r cmd a b c d e; do
     tap) echo "tap $a $b"; adb shell input tap "$a" "$b"; sleep 1 ;;
     swipe) echo "swipe $a $b $c $d $e"; adb shell input swipe "$a" "$b" "$c" "$d" "${e:-300}"; sleep 1 ;;
     keyevent) echo "keyevent $a"; adb shell input keyevent "$a"; sleep 1 ;;
+    text) echo "text $a"; adb shell input text "$a"; sleep 1 ;;
     shot) echo "shot $a"; adb exec-out screencap -p > "shot-$a.png"; ls -l "shot-$a.png" ;;
     dump) echo "dump $a"; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true; adb pull /sdcard/ui.xml "ui-$a.xml" >/dev/null 2>&1 || true; ls -l "ui-$a.xml" || true ;;
     focus) echo "focus $a"; adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' > "focus-$a.txt" || true; cat "focus-$a.txt" || true ;;
@@ -73,6 +80,57 @@ adb shell pidof "$PKG" > pid.txt || true
 adb shell dumpsys activity activities > activities.txt 2>&1 || true
 ls -l ./*.png ./*.xml demo.mp4 2>/dev/null || true
 
+echo "=== PID: $(cat pid.txt 2>/dev/null || echo none)"
+echo "=== CRASHES in logcat:"
+grep -cE 'FATAL EXCEPTION|AndroidRuntime.*FATAL' logcat.txt || true
+grep -E 'FATAL EXCEPTION|AndroidRuntime' logcat.txt | head -20 || true
+
+for f in ui-*.xml; do
+  [ -f "$f" ] || continue
+  echo "=== UI_TREE_START $f"
+  python3 - "$f" <<'PY' || true
+import sys, xml.etree.ElementTree as ET
+path = sys.argv[1]
+try:
+    root = ET.parse(path).getroot()
+except Exception as e:
+    print("parse failed:", e); raise SystemExit
+n = 0
+for node in root.iter('node'):
+    a = node.attrib
+    text = (a.get('text') or '').strip()
+    desc = (a.get('content-desc') or '').strip()
+    rid = (a.get('resource-id') or '').strip()
+    cls = (a.get('class') or '').split('.')[-1]
+    clickable = a.get('clickable') == 'true'
+    if not (text or desc or rid or clickable):
+        continue
+    n += 1
+    print(f"{n:03d}|{cls}|{a.get('bounds')}|click={clickable}|text={text[:60]}|desc={desc[:60]}|id={rid[-50:]}")
+print("nodes printed:", n)
+PY
+  echo "=== UI_TREE_END $f"
+done
+
+for f in shot-*.png; do
+  [ -f "$f" ] || continue
+  echo "=== B64_START $f"
+  if command -v convert >/dev/null 2>&1; then
+    convert "$f" -resize 50% -quality 55 jpeg:- | base64 -w0
+  elif command -v ffmpeg >/dev/null 2>&1; then
+    ffmpeg -loglevel error -i "$f" -vf scale=iw/2:-1 -q:v 6 -f mjpeg - | base64 -w0
+  else
+    base64 -w0 "$f"
+  fi
+  echo
+  echo "=== B64_END $f"
+done
+
+echo "=== FOCUS"
+cat focus-*.txt 2>/dev/null || true
+echo "=== MEDIA SESSION"
+grep -E 'state=|PlaybackState|package=' media-*.txt 2>/dev/null | head -30 || true
+
 echo "=== gofile upload of the evidence"
 tar czf evidence.tgz --exclude=app-release.apk --exclude=apk.zip ./*.png ./*.xml ./*.txt demo.mp4 2>/dev/null || true
 ls -l evidence.tgz
@@ -80,14 +138,11 @@ SRV=$(curl -sS --max-time 30 https://api.gofile.io/servers | python3 -c "import 
 echo "gofile server=$SRV"
 if [ -n "${SRV:-}" ] && [ -f evidence.tgz ]; then
   curl -sS --max-time 300 -F "file=@evidence.tgz" "https://${SRV}.gofile.io/contents/uploadfile" -o gofile.json || true
-  cat gofile.json || true
-  echo
   python3 - <<'PY' || true
 import json
 try:
     d = json.load(open('gofile.json'))
     print("GOFILE_LINK=" + d['data']['downloadPage'])
-    print("GOFILE_MD5=" + d['data']['md5'])
     print("GOFILE_BYTES=" + str(d['data']['size']))
 except Exception as e:
     print("gofile parse failed:", e)
