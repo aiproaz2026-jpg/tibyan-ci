@@ -22,7 +22,7 @@ on:
       hadith_expected:
         description: 'Expected composite fingerprint of the 15 hadith books (changes with each pack version)'
         required: false
-        default: 'a408f772816d0bb463835195d874bad235a8d64c568b6cc59198db69434cde22'
+        default: 'a216283d0e9334366ec60b53570351aa7c1460c6294124dfe56219bfe1ddf8a8'
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
       EXTRA_ASSETS: ${{ inputs.extra_assets_name || '' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
-      HADITH_EXPECTED: ${{ inputs.hadith_expected || 'a408f772816d0bb463835195d874bad235a8d64c568b6cc59198db69434cde22' }}
+      HADITH_EXPECTED: ${{ inputs.hadith_expected || 'a216283d0e9334366ec60b53570351aa7c1460c6294124dfe56219bfe1ddf8a8' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
       - name: Record the private source commit being built
