@@ -24,14 +24,14 @@ wait 25000
 dump 20-start
 tap 30 58
 wait 3000
-thumb 21-menu
 dump 21-menu
+thumb 21-menu
 keyevent 4
 wait 2000
 tap 132 58
 wait 3000
-thumb 22-ayah
 dump 22-ayah
+thumb 22-ayah
 STEPS
 fi
 
@@ -57,6 +57,10 @@ echo "package=$PKG activity=$ACT" | tee launch-target.txt
 test -n "$PKG" || { echo "package name not found"; exit 1; }
 
 adb logcat -c
+adb shell settings put global window_animation_scale 0 || true
+adb shell settings put global transition_animation_scale 0 || true
+adb shell settings put global animator_duration_scale 0 || true
+sleep 1
 adb shell am start -W -n "$PKG/$ACT" | tee start.log
 
 adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "${RECORD_SECONDS:-45}" /sdcard/demo.mp4 > record.log 2>&1 &
@@ -71,8 +75,8 @@ while read -r cmd a b c d e; do
     keyevent) echo "keyevent $a"; adb shell input keyevent "$a"; sleep 1 ;;
     text) echo "text $a"; adb shell input text "$a"; sleep 1 ;;
     shot) echo "shot $a"; adb exec-out screencap -p > "shot-$a.png"; ls -l "shot-$a.png" ;;
-    dump) echo "dump $a"; adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || { sleep 2; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true; }; adb pull /sdcard/ui.xml "ui-$a.xml" >/dev/null 2>&1 || true; ls -l "ui-$a.xml" || true ;;
-    thumb) echo "thumb $a"; adb shell wm size 270x480; sleep 2; adb exec-out screencap -p > "shot-x$a.png"; adb shell wm size 540x960; sleep 2; ls -l "shot-x$a.png" || true ;;
+    dump) echo "dump $a"; : > "dump-$a.log"; for i in 1 2 3 4; do adb shell uiautomator dump --compressed /sdcard/ui.xml >> "dump-$a.log" 2>&1 && break; sleep 2; done; adb pull /sdcard/ui.xml "ui-$a.xml" >> "dump-$a.log" 2>&1 || true; cat "dump-$a.log" || true; ls -l "ui-$a.xml" 2>&1 || true ;;
+    thumb) echo "thumb $a"; adb shell wm size 270x480; sleep 3; adb exec-out screencap -p > "shot-x$a.png"; adb shell wm size reset; sleep 2; ls -l "shot-x$a.png" || true ;;
     focus) echo "focus $a"; adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' > "focus-$a.txt" || true; cat "focus-$a.txt" || true ;;
     logcat-clear) adb logcat -c ;;
     media) echo "media dump $a"; adb shell dumpsys media_session > "media-$a.txt" 2>&1 || true; adb shell dumpsys audio > "audio-$a.txt" 2>&1 || true ;;
@@ -145,8 +149,20 @@ done
 echo "trees.txt:"; wc -l trees.txt || true
 echo "=== TREES (tail)";
 cat trees.txt 2>/dev/null || echo "no trees.txt"
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s trees.txt ]; then
-  { echo "## UI trees"; echo '```'; cat trees.txt; echo '```'; echo "## start.log"; echo '```'; cat start.log 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+: > b64.txt
+for f in shot-x*.png; do
+  [ -f "$f" ] || continue
+  echo "===B64_START $f $(stat -c%s "$f")" >> b64.txt
+  base64 -w0 "$f" >> b64.txt
+  echo "" >> b64.txt
+  echo "===B64_END $f" >> b64.txt
+done
+echo "b64 bytes:"; wc -c b64.txt || true
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  { echo "## UI trees"; echo '```'; cat trees.txt 2>/dev/null; echo '```';
+    echo "## dump logs"; echo '```'; cat dump-*.log 2>/dev/null; echo '```';
+    echo "## shots"; echo '```'; cat b64.txt 2>/dev/null; echo '```';
+  } >> "$GITHUB_STEP_SUMMARY"
 fi
 
 echo "=== gofile upload of the evidence"
