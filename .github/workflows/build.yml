@@ -256,10 +256,14 @@ jobs:
             tafsir=$(grep -c 'assets/flutter_assets/assets/tafsir/' "$L" || true)
             raw=$(grep -c 'res/raw/azan' "$L" || true)
             manif=$(grep -c 'assets/data/mushaf_page_fit.json' "$L" || true)
+            hadith=$(grep -cE 'assets/flutter_assets/assets/hadith/|nebras_tafsir_hadith_search/assets/' "$L" || true)
             BYTES=$(stat -c%s "$APK")
-            echo "asset files: $total (mushaf-refs $mushaf / pages $pages / fonts $fonts / tafsir $tafsir / res-raw-azan $raw / page-fit-manifest $manif)"
+            echo "asset files: $total (mushaf-refs $mushaf / pages $pages / fonts $fonts / tafsir $tafsir / hadith-assets $hadith / res-raw-azan $raw / page-fit-manifest $manif)"
             if [ "$total" -lt 1000 ] || [ "$pages" -lt 100 ] || [ "$fonts" -lt 5 ] || [ "$tafsir" -lt 1 ]; then
               echo "::error::APK missing assets: $APK"; exit 1
+            fi
+            if [ "$hadith" -lt 1 ]; then
+              echo "::error::$APK carries no hadith assets"; exit 1
             fi
             if [ "$manif" -lt 1 ]; then
               echo "::error::$APK has no assets/data/mushaf_page_fit.json: page 1 would render empty at scale 1.0"; exit 1
@@ -270,6 +274,55 @@ jobs:
           done
 
       # الأذان في قناة الإشعار بيتجاب بالاسم وقت التشغيل، مش بـR.raw، فمفيش خطأ بناء لو ناقص.
+      # جرد كامل لكل أصول الـAPK بالهاش، محسوب من الملف نفسه مش من الشجرة.
+      - name: Emit a per-APK asset inventory and hadith hashes
+        working-directory: src
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import gzip, hashlib, json, zipfile
+          def sha(b):
+              return hashlib.sha256(b).hexdigest()
+          for abi in ('arm64-v8a', 'x86_64'):
+              apk = f'build/app/outputs/flutter-apk/app-{abi}-release.apk'
+              z = zipfile.ZipFile(apk)
+              inv = open(f'apk-inventory-{abi}.tsv', 'w', encoding='utf-8')
+              had = open(f'hadith-inventory-{abi}.tsv', 'w', encoding='utf-8')
+              inv.write('bytes\tsha256\tpath\n')
+              had.write('bytes\tsha256_raw\tsha256_uncompressed\tpath\n')
+              n = nh = 0
+              for i in z.infolist():
+                  if i.is_dir():
+                      continue
+                  data = z.read(i)
+                  inv.write(f'{i.file_size}\t{sha(data)}\t{i.filename}\n')
+                  n += 1
+                  name = i.filename
+                  if '/assets/hadith/' in name or 'nebras_tafsir_hadith_search/assets/' in name:
+                      try:
+                          un = sha(gzip.decompress(data))
+                      except Exception:
+                          un = '-'
+                      had.write(f'{i.file_size}\t{sha(data)}\t{un}\t{name}\n')
+                      nh += 1
+              inv.close()
+              had.close()
+              print(f'{abi}: inventory rows {n}, hadith rows {nh}')
+              for p in ('assets/flutter_assets/assets/hadith/manifest.json',
+                        'assets/flutter_assets/packages/nebras_tafsir_hadith_search/assets/index/ths_manifest.json'):
+                  try:
+                      d = json.loads(z.read(p))
+                  except KeyError:
+                      print('NOT IN APK:', p)
+                      continue
+                  print('---', p, 'top-level keys:', sorted(d))
+                  for k in ('version', 'builtAt', 'built_at', 'indexBytes', 'docs', 'hadithDocs', 'tafsirDocs', 'books'):
+                      if k in d:
+                          v = d[k]
+                          print(f'  {k} =', f'{len(v)} entries' if isinstance(v, list) else v)
+          PY
+          wc -l apk-inventory-*.tsv hadith-inventory-*.tsv
+
       # الأذان بيتجاب بالاسم وقت التشغيل (getIdentifier("azan","raw",pkg))، فالمرجع
       # الحقيقي هو جدول الموارد مش مسار الملف جوه الزيب: AGP بيقصّر مسارات res
       # في الإصدارات release، فالمسار ممكن يبقى res/xx.mp3 والاسم يفضل raw/azan.
@@ -304,6 +357,8 @@ jobs:
             src/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             src/build/app/outputs/flutter-apk/app-x86_64-release.apk
             src/apk-sha256.txt
+            src/apk-inventory-*.tsv
+            src/hadith-inventory-*.tsv
           if-no-files-found: error
           retention-days: 30
 
