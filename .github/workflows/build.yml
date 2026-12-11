@@ -788,11 +788,17 @@ jobs:
           sleep 8
           adb exec-out screencap -p > shot-03-after-guest.png || true
           adb shell pidof "$PKG" | tee pid-after-guest.txt || true
-          echo "[$(date -u +%H:%M:%S)] tapping the mushaf back arrow to reach the home screen"
-          timeout 60 adb shell input tap 40 110 || echo "::warning::the back tap did not go through"
-          sleep 5
+          echo "[$(date -u +%H:%M:%S)] tapping the mushaf back arrow (top-right) to reach the home screen"
+          timeout 60 adb shell input tap 505 57 || echo "::warning::the back tap did not go through"
+          sleep 6
           adb exec-out screencap -p > shot-04-home.png || true
           adb shell pidof "$PKG" | tee pid-home.txt || true
+          # قسم الحديث: تالت عنصر في صف «أقسامك» (الأذكار · الأدعية · الحديث · المسبحة).
+          echo "[$(date -u +%H:%M:%S)] tapping the hadith section"
+          timeout 60 adb shell input tap 337 300 || echo "::warning::the hadith tap did not go through"
+          sleep 8
+          adb exec-out screencap -p > shot-05-hadith.png || true
+          adb shell pidof "$PKG" | tee pid-hadith.txt || true
           timeout 180 adb pull /sdcard/demo.mp4 demo.mp4 || true
           ls -l demo.mp4 || true
           echo "[$(date -u +%H:%M:%S)] pulling the log"
@@ -804,6 +810,7 @@ jobs:
           echo "fatal exceptions: $FATALS · ANRs in com.tibyan.app: $ANRS"
           test -s pid.txt || { echo "::error::app process not running"; exit 1; }
           test -s pid-after-guest.txt || { echo "::error::the app process died after the guest tap"; exit 1; }
+          test -s pid-hadith.txt || { echo "::error::the app process died after opening the hadith section"; exit 1; }
           test "$FATALS" -eq 0 || { echo "::error::the app threw a fatal exception during the smoke test"; grep -n "FATAL EXCEPTION" logcat.txt | head -20; exit 1; }
           test "$ANRS" -eq 0 || { echo "::error::the app ANR'd during the smoke test"; grep -nE "ANR in com\.tibyan\.app" logcat.txt | head -20; exit 1; }
 
