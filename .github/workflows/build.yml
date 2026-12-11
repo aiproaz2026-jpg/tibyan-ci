@@ -20,9 +20,17 @@ on:
         required: false
         default: 'android-arm64,android-x64'
       hadith_expected:
-        description: 'Expected composite fingerprint of the 15 hadith books (changes with each pack version)'
+        description: 'Expected composite fingerprint of the hadith books (changes with each pack version)'
         required: false
         default: 'a216283d0e9334366ec60b53570351aa7c1460c6294124dfe56219bfe1ddf8a8'
+      hadith_books:
+        description: 'Expected number of works in the hadith pack'
+        required: false
+        default: '15'
+      hadith_records:
+        description: 'Expected number of hadith records in the pack'
+        required: false
+        default: '81637'
 
 permissions:
   contents: read
@@ -40,6 +48,8 @@ jobs:
       EXTRA_ASSETS: ${{ inputs.extra_assets_name || '' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
       HADITH_EXPECTED: ${{ inputs.hadith_expected || 'a216283d0e9334366ec60b53570351aa7c1460c6294124dfe56219bfe1ddf8a8' }}
+      HADITH_BOOKS: ${{ inputs.hadith_books || '15' }}
+      HADITH_RECORDS: ${{ inputs.hadith_records || '81637' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
       - name: Record the private source commit being built
@@ -360,7 +370,7 @@ jobs:
           print('manifest sha256:', hashlib.sha256(z.read(man)).hexdigest())
           print('space_before_punct present:', 'space_before_punct' in d)
           print('files entries:', len(files))
-          print('books entries:', len(books))
+          print('books entries:', len(books), '(expected', os.environ.get('HADITH_BOOKS'), ')')
           print('total_records:', d.get('total_records'))
           print('frozen_at:', d.get('frozen_at'))
           problems = []
@@ -368,10 +378,12 @@ jobs:
               problems.append('space_before_punct missing (that key exists in v15 only)')
           if len(files) != 47:
               problems.append(f'files has {len(files)} entries, expected 47')
-          if len(books) != 15:
-              problems.append(f'books has {len(books)} entries, expected 15')
-          if d.get('total_records') != 81637:
-              problems.append(f'total_records is {d.get("total_records")}, expected 81637')
+          want_books = int(os.environ.get('HADITH_BOOKS') or 0)
+          want_records = int(os.environ.get('HADITH_RECORDS') or 0)
+          if len(books) != want_books:
+              problems.append(f'books has {len(books)} entries, expected {want_books}')
+          if d.get('total_records') != want_records:
+              problems.append(f'total_records is {d.get("total_records")}, expected {want_records}')
           ok = 0
           h_dec = {}
           for b in books:
