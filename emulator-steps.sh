@@ -46,6 +46,10 @@ cat steps.txt
 
 adb shell wm size 540x960
 adb shell wm density 240
+# تثبيت APK بحجم ٤٤٧ ميجا بيخلّي المشغّل يعلّق، فأندرويد بيطلّع حوار
+# "Pixel Launcher isn't responding" فوق الشاشة، وده بيغطي لقطة السبلاش.
+# بنقفل حوارات الأخطاء خالص على الجهاز.
+adb shell settings put global hide_error_dialogs 1 || true
 adb shell settings put global window_animation_scale 1 || true
 
 APK=app-release.apk
@@ -74,6 +78,14 @@ adb shell am start -W -n "$PKG/$ACT" | tee start.log
 # وبنلقط على ٠٫٤ / ١٫٢ / ٢٫٥ ثانية.
 adb shell am force-stop "$PKG" || true
 sleep 2
+# لو حوار ANR لسه على الشاشة من مرحلة التثبيت، اقفله قبل الإقلاع البارد
+for i in 1 2 3; do
+  if adb shell dumpsys window 2>/dev/null | grep -qi "isn't responding\|Not Responding"; then
+    echo "[$(date -u +%H:%M:%S)] dismissing a stuck dialog"
+    adb shell input keyevent 4 || true
+    sleep 1
+  fi
+done
 echo "[$(date -u +%H:%M:%S)] cold start for the splash shots"
 adb shell am start -n "$PKG/$ACT" > /dev/null || true
 sleep 0.4; adb exec-out screencap -p > shot-00-splash-a.png || true
