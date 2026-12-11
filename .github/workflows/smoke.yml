@@ -11,6 +11,10 @@ on:
         description: 'screenrecord duration'
         required: false
         default: '45'
+      steps:
+        description: 'steps to run, one per line (empty = the default launch sequence)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -24,6 +28,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RUN_ID: ${{ inputs.run_id }}
       RECORD_SECONDS: ${{ inputs.record_seconds || '45' }}
+      STEPS: ${{ inputs.steps }}
     steps:
       - uses: actions/checkout@v4
 
