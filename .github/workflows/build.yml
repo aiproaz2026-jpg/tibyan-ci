@@ -19,6 +19,10 @@ on:
         description: 'value passed to flutter build --target-platform'
         required: false
         default: 'android-arm64,android-x64'
+      hadith_expected:
+        description: 'Expected composite fingerprint of the 15 hadith books (changes with each pack version)'
+        required: false
+        default: 'a99ef16346628a6d20239486d961292ace61a22f69ee8ba50411e75a62a9bc13'
 
 permissions:
   contents: read
@@ -35,6 +39,7 @@ jobs:
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
       EXTRA_ASSETS: ${{ inputs.extra_assets_name || '' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
+      HADITH_EXPECTED: ${{ inputs.hadith_expected || 'a99ef16346628a6d20239486d961292ace61a22f69ee8ba50411e75a62a9bc13' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
       - name: Record the private source commit being built
@@ -344,7 +349,7 @@ jobs:
           set -euo pipefail
           APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           python3 - "$APK" <<'PY'
-          import gzip, hashlib, json, sys, zipfile
+          import gzip, hashlib, json, os, sys, zipfile
           apk = sys.argv[1]
           z = zipfile.ZipFile(apk)
           man = 'assets/flutter_assets/assets/hadith/manifest.json'
@@ -392,13 +397,16 @@ jobs:
           composite = hashlib.sha256(
               '\n'.join(f'{n}:{h_dec[n]}' for n in sorted(h_dec)).encode()
           ).hexdigest()
+          expected = (os.environ.get('HADITH_EXPECTED') or '').strip()
           print('composite fingerprint (15 books, sorted name:sha256):', composite)
-          print('expected v15:', 'a99ef16346628a6d20239486d961292ace61a22f69ee8ba50411e75a62a9bc13')
+          print('expected (HADITH_EXPECTED):', expected or '(not set)')
           print('known v13:   ', '3ee0bcfa34baf5bce6b013ba31a6972716606f1ea51686597caad9ad2154d21b')
           if composite == '3ee0bcfa34baf5bce6b013ba31a6972716606f1ea51686597caad9ad2154d21b':
-              problems.append('the shipped hadith pack is v13, not v15')
-          elif composite != 'a99ef16346628a6d20239486d961292ace61a22f69ee8ba50411e75a62a9bc13':
-              problems.append(f'the composite fingerprint {composite} is neither v15 nor v13')
+              problems.append('the shipped hadith pack is v13, not the approved v15')
+          elif not expected:
+              problems.append('HADITH_EXPECTED is not set: no reference fingerprint to check against')
+          elif composite != expected:
+              problems.append(f'the composite fingerprint {composite} does not match the expected {expected}')
           if problems:
               for p in problems:
                   print('::error::' + p)
