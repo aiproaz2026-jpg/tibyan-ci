@@ -88,10 +88,12 @@ for i in 1 2 3; do
 done
 echo "[$(date -u +%H:%M:%S)] cold start for the splash shots"
 adb shell am start -n "$PKG/$ACT" > /dev/null || true
-sleep 0.4; adb exec-out screencap -p > shot-00-splash-a.png || true
-sleep 0.8; adb exec-out screencap -p > shot-00-splash-b.png || true
-sleep 1.3; adb exec-out screencap -p > shot-00-splash-c.png || true
-sleep 3;   adb exec-out screencap -p > shot-00-splash-d.png || true
+# رشقة لقطات كل ٠٫٢٥ ثانية لأول ٥ ثواني: عشان نشوف إمتى اللوجو بيظهر بالظبط
+# على معالج رسومات برمجي (swiftshader) مش على جهاز حقيقي.
+for i in $(seq 1 20); do
+  adb exec-out screencap -p > "shot-00-splash-$(printf %02d "$i").png" || true
+  sleep 0.25
+done
 
 adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "${RECORD_SECONDS:-45}" /sdcard/demo.mp4 > record.log 2>&1 &
 RECPID=$!
