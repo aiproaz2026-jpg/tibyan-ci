@@ -69,6 +69,14 @@ adb shell settings put global animator_duration_scale 0 || true
 sleep 1
 adb shell am start -W -n "$PKG/$ACT" | tee start.log
 
+# لقطات البداية: أول ثانية/ثانيتين بعد الرسم هي شاشة السبلاش، وبعدها الشاشة الأولى.
+# من غيرها مفيش دليل على شاشة البداية، لأن اللقطة الافتراضية بتتاخد بعد ٣٠ ثانية.
+adb exec-out screencap -p > shot-00-splash-a.png || true
+sleep 1
+adb exec-out screencap -p > shot-00-splash-b.png || true
+sleep 2
+adb exec-out screencap -p > shot-00-splash-c.png || true
+
 adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "${RECORD_SECONDS:-45}" /sdcard/demo.mp4 > record.log 2>&1 &
 RECPID=$!
 
