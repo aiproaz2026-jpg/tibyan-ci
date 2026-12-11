@@ -168,6 +168,8 @@ jobs:
 
   smoke-test:
     needs: build-apk
+    # الإيموليتور x86_64: بناء arm64 فقط مش هيتسطّب عليه، فبنشغّل الاختبار لما x64 موجود.
+    if: ${{ contains(inputs.target_platform || 'android-arm64,android-x64', 'x64') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
