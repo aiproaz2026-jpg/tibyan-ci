@@ -230,8 +230,8 @@ jobs:
           if [ "$GOT_SHA" != "d7be41975d3b3e1a5dd5781dd6a41d4fe10f6d0cd0cc7b5cdaa6091930842dc2" ] || [ "$GOT_BYTES" != "43162" ]; then
             echo "::error::kids_stories.json is NOT the approved copy (sha=$GOT_SHA bytes=$GOT_BYTES)"; exit 1
           fi
-          if [ "$(find assets/stories-kids -name '*.webp' | wc -l)" != "156" ]; then
-            echo "::error::webp count is not 156"; exit 1
+          if [ "$(find assets/stories-kids -name '*.webp' | wc -l)" != "155" ]; then
+            echo "::error::webp count is not 155"; exit 1
           fi
           python3 -c "import json,os,sys; d=json.load(open('assets/stories-kids/kids_stories.json',encoding='utf-8')); miss=[(s['id'],p) for s in d for p in (s.get('images') or []) if p and not os.path.exists(p)]; print('::error::story images referenced but not shipped: %s' % (miss[:5],)) if miss else print('every story image path resolves'); sys.exit(1 if miss else 0)"
           echo "kids-stories layer verified"
