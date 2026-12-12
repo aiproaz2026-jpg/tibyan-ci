@@ -125,6 +125,14 @@ jobs:
               shot) adb exec-out screencap -p > "step-$i-$arg.png" || true ;;
               key) timeout 60 adb shell input keyevent "$arg" || true ;;
               night) timeout 60 adb shell cmd uimode night "$arg" || true ;;
+              setdate)
+                # يظبط ساعة الجهاز عشان شاشة بتعتمد على التاريخ (زي عدّاد رمضان) تتشوف في تاريخ محاكى.
+                timeout 60 adb root || true
+                sleep 4
+                timeout 60 adb wait-for-device || true
+                timeout 60 adb shell "settings put global auto_time 0" || true
+                timeout 60 adb shell "date $arg" || true
+                timeout 60 adb shell date | tee device-date.txt || true ;;
               *) echo "::warning::unknown step $kind" ;;
             esac
             sleep 2
