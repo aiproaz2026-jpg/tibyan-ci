@@ -141,7 +141,7 @@ jobs:
           tapxy 270 846; sleep 10
           shot B1-home.png; fg; dumpui B1
           say "permission dialog on home: $(dialog) ; $(perm)"
-          tapxy 450 905; sleep 8
+          tapxy 100 900; sleep 8
           shot B2-settings-tab.png; fg; dumpui B2; labels B2
           tap_text "إشعار" "التنبيهات" "الأذان" "الصلاة"; sleep 8
           shot B3-notifications.png; fg; dumpui B3; labels B3
