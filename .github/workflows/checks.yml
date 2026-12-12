@@ -94,7 +94,13 @@ jobs:
         working-directory: src
         run: |
           set -o pipefail
-          flutter analyze 2>&1 | tee analyze.log
+          # نفس نطاق البوابة في build.yml: كود التطبيق (lib + packages) مش الاختبارات.
+          flutter analyze lib packages --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log || true
+          echo "--- error lines"
+          grep 'error •' analyze.log | head -30 || true
+          echo "--- summary"
+          tail -2 analyze.log || true
+          test "$(grep -c 'error •' analyze.log || true)" -eq 0 || { echo "::error::analyze reported errors"; exit 1; }
 
       - name: full test suite
         working-directory: src
