@@ -916,7 +916,7 @@ jobs:
           test "$FATALS" -eq 0 || { echo "::error::the app threw a fatal exception during the smoke test"; grep -n "FATAL EXCEPTION" logcat.txt | head -20; exit 1; }
           test "$ANRS" -eq 0 || { echo "::error::the app ANR'd during the smoke test"; grep -nE "ANR in com\.tibyan\.app" logcat.txt | head -20; exit 1; }
 
-      - name: Six screenshots (pages 1-3, word highlight, menu, about)
+      - name: Six screenshots (pages 1-3, word highlight, surah list, about)
         if: always()
         run: |
           set -uo pipefail
@@ -948,47 +948,53 @@ jobs:
             if [ -n "$OUT" ]; then
               X=$(echo "$OUT" | awk '{print $1}'); Y=$(echo "$OUT" | awk '{print $2}')
               L=$(echo "$OUT" | cut -d' ' -f3-)
-              echo "[$(date -u +%H:%M:%S)] tap '$L' at $X,$Y"
+              echo "[$(date -u +%H:%M:%S)] tap_text '$L' at $X,$Y"
               adb shell input tap "$X" "$Y" || true
             else
               echo "[$(date -u +%H:%M:%S)] NO MATCH for: $*"
             fi
           }
+          tapxy() { echo "[$(date -u +%H:%M:%S)] tap $1,$2"; adb shell input tap "$1" "$2" || true; }
           shot() { adb exec-out screencap -p > "$1" || echo "::warning::screencap $1 failed"; ls -l "$1" || true; }
           adb shell am force-stop "$PKG" || true
           sleep 2
           adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
           sleep 22
-          shot shot-10-launch.png
-          tap_text "دخول كضيف" "كضيف" "دخول"
-          sleep 8
-          shot shot-11-home.png
-          tap_text "المصحف" "متابعة القراءة" "اقرأ"
-          sleep 12
-          shot shot-12-page1.png
-          adb shell input swipe 460 520 80 520 220 || true
-          sleep 7
-          shot shot-13-page2.png
-          adb shell input swipe 460 520 80 520 220 || true
-          sleep 7
-          shot shot-14-page3.png
-          tap_text "تشغيل" "استمع" "play" "سماع"
+          shot shot-20-launch.png
+          tapxy 270 846
           sleep 10
-          shot shot-15-highlight.png
+          shot shot-21-home.png
+          tapxy 320 880
+          sleep 14
+          shot shot-22-page1.png
+          adb shell input swipe 460 520 80 520 250 || true
+          sleep 8
+          shot shot-23-page2.png
+          adb shell input swipe 460 520 80 520 250 || true
+          sleep 8
+          shot shot-24-page3.png
+          tapxy 270 120
+          sleep 8
+          shot shot-25-surahlist.png
+          adb shell input keyevent 4 || true
+          sleep 5
+          tap_text "تشغيل" "استمع" "سماع" "play" || true
+          sleep 14
+          shot shot-26-highlight.png
           adb shell am force-stop "$PKG" || true
           sleep 2
           adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
           sleep 20
-          tap_text "دخول كضيف" "كضيف" "دخول"
+          tapxy 270 846
+          sleep 10
+          tap_text "المزيد" || true
           sleep 8
-          tap_text "المزيد"
+          shot shot-27-more.png
+          tap_text "عن التطبيق" || true
           sleep 8
-          shot shot-16-more.png
-          tap_text "عن التطبيق"
-          sleep 8
-          shot shot-17-about.png
+          shot shot-28-about.png
           adb shell pidof "$PKG" > pid-after-shots.txt || true
-          ls -l shot-1*.png || true
+          ls -l shot-2*.png || true
 
       - name: Upload evidence
         if: always()
