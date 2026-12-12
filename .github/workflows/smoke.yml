@@ -146,6 +146,16 @@ jobs:
                 else
                   echo "::warning::taptext found no node named '$arg'"
                 fi ;;
+              dtaptext)
+                adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+                adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1 || true
+                XY=$(python3 /tmp/uitap.py find "$arg" || true)
+                if [ -n "$XY" ]; then
+                  echo "dtaptext '$arg' -> $XY"
+                  timeout 60 adb shell /data/local/tmp/dtap.sh $XY || true
+                else
+                  echo "::warning::dtaptext found no node named '$arg'"
+                fi ;;
               dumptext)
                 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
                 adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1 || true
