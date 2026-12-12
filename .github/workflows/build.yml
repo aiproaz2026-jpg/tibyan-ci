@@ -358,6 +358,20 @@ jobs:
             { echo "storePassword=ci-throwaway"; echo "keyPassword=ci-throwaway"; echo "keyAlias=tibyan"; echo "storeFile=app/release.jks"; } > android/key.properties
           fi
 
+      # البصمة اللي جوجل بيدوّر عليها: لازم SHA-1 بتاع مفتاح التوقيع ده يكون
+      # مسجّل في Firebase وفي قيد مفتاح الـAPI، وإلا تسجيل الدخول بجوجل بيرجع
+      # DEVELOPER_ERROR قبل ما يسأل عن الحساب أصلًا.
+      - name: Print the signing certificate fingerprints
+        working-directory: src
+        run: |
+          set -euo pipefail
+          KS=$(sed -n 's/^storeFile=//p' android/key.properties | tr -d '\r')
+          PW=$(sed -n 's/^storePassword=//p' android/key.properties | tr -d '\r')
+          test -f "android/$KS" || { echo "::error::keystore android/$KS is missing"; exit 1; }
+          keytool -list -v -keystore "android/$KS" -storepass "$PW" \
+            | grep -E 'Alias name|Owner|Valid|SHA1:|SHA256:' \
+            | tee "$GITHUB_WORKSPACE/signing-fingerprints.txt"
+
       - name: Dependencies
         working-directory: src
         run: flutter pub get
@@ -442,6 +456,19 @@ jobs:
           done
           test "$ok" = "1" || { echo "::error::the build failed on all 3 attempts"; exit 1; }
           ls -l build/app/outputs/flutter-apk/
+
+      # بصمة الـAPK نفسه: المصدر الحقيقي اللي جوجل بيقارن بيه، محسوبة من الملف
+      # اللي هيتسلّم مش من الشجرة.
+      - name: Print the APK signing certificate (authoritative)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)
+          test -n "$BT" || BT=$(ls -d /usr/local/lib/android/sdk/build-tools/* | sort -V | tail -1)
+          for APK in build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/app-x86_64-release.apk; do
+            echo "=== $APK"
+            "$BT/apksigner" verify --print-certs "$APK" | grep -E 'Signer #1 certificate (DN|SHA-1|SHA-256)'
+          done | tee "$GITHUB_WORKSPACE/apk-signer.txt"
 
       # share_plus's FileProvider has to be in the manifest the APK ships with,
       # otherwise sharing an image crashes on a real device and nowhere else.
@@ -792,6 +819,8 @@ jobs:
             src/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             src/build/app/outputs/flutter-apk/app-x86_64-release.apk
             src/apk-sha256.txt
+            signing-fingerprints.txt
+            apk-signer.txt
             src/apk-inventory-*.tsv
             src/hadith-inventory-*.tsv
           if-no-files-found: error
@@ -1046,3 +1075,4 @@ jobs:
             emulator.log
           if-no-files-found: warn
           retention-days: 30
+
