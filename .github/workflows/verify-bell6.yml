@@ -82,6 +82,21 @@ jobs:
                           print((int(m[0]) + int(m[2])) // 2, (int(m[1]) + int(m[3])) // 2, L)
                           sys.exit(0)
           PY
+          cat > /tmp/tapid.py <<'PY'
+          import sys, re, xml.etree.ElementTree as ET
+          want = sys.argv[1]
+          try:
+              root = ET.parse('/tmp/ui.xml').getroot()
+          except Exception:
+              sys.exit(0)
+          for n in root.iter('node'):
+              rid = n.get('resource-id') or ''
+              if want in rid and n.get('clickable') == 'true':
+                  m = re.findall(r'\d+', n.get('bounds') or '')
+                  if len(m) >= 4:
+                      print((int(m[0]) + int(m[2])) // 2, (int(m[1]) + int(m[3])) // 2, rid)
+                      sys.exit(0)
+          PY
           dumpui() {
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
             adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1 || true
@@ -118,22 +133,7 @@ jobs:
 
           tap_id() {
             dumpui last
-            OUT=$(python3 - "$1" <<'PY' || true
-import sys, re, xml.etree.ElementTree as ET
-want=sys.argv[1]
-try:
-    root=ET.parse('/tmp/ui.xml').getroot()
-except Exception:
-    sys.exit(0)
-for n in root.iter('node'):
-    rid=n.get('resource-id') or ''
-    if want in rid and n.get('clickable')=='true':
-        m=re.findall(r'\d+', n.get('bounds') or '')
-        if len(m)>=4:
-            print((int(m[0])+int(m[2]))//2, (int(m[1])+int(m[3]))//2, rid)
-            sys.exit(0)
-PY
-)
+            OUT=$(python3 /tmp/tapid.py "$1" || true)
             if [ -n "$OUT" ]; then
               X=$(echo "$OUT" | awk '{print $1}'); Y=$(echo "$OUT" | awk '{print $2}')
               say "tap_id '$(echo "$OUT" | cut -d' ' -f3-)' at $X,$Y"
@@ -149,10 +149,9 @@ PY
                 say "permission dialog present (try $i)"
                 if tap_id "permission_allow_button"; then
                   sleep 4
-                elif tapxy 269 540; then
-                  say "WARN no allow-button id; tapped 269,540"; sleep 4
                 else
-                  say "WARN could not tap the allow button"; sleep 4
+                  say "WARN no allow-button id; tapping 269,540"
+                  tapxy 269 540; sleep 4
                 fi
               else
                 break
