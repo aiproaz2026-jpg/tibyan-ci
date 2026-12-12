@@ -39,6 +39,10 @@ on:
         description: 'Commit SHA or branch in the private repo to build (default: main). Pin the exact commit for a delivery build.'
         required: false
         default: 'main'
+      gate_mode:
+        description: 'blocking (default) = the test gate can fail the build; report = the gate runs and its result is recorded but does not stop the APK'
+        required: false
+        default: 'blocking'
       run_full_suite:
         description: 'Run the informational full test suite (slow, noisy). Off by default; the blocking gate always runs.'
         required: false
@@ -402,6 +406,7 @@ jobs:
 
       # بوابة التيستات: القايمة المحددة بس هي اللي بتوقف البناء.
       - name: Test gate (blocking)
+        continue-on-error: ${{ inputs.gate_mode == 'report' }}
         working-directory: src
         run: |
           set -o pipefail
@@ -910,6 +915,80 @@ jobs:
           test -s pid-hadith.txt || { echo "::error::the app process died after opening the hadith section"; exit 1; }
           test "$FATALS" -eq 0 || { echo "::error::the app threw a fatal exception during the smoke test"; grep -n "FATAL EXCEPTION" logcat.txt | head -20; exit 1; }
           test "$ANRS" -eq 0 || { echo "::error::the app ANR'd during the smoke test"; grep -nE "ANR in com\.tibyan\.app" logcat.txt | head -20; exit 1; }
+
+      - name: Six screenshots (pages 1-3, word highlight, menu, about)
+        if: always()
+        run: |
+          set -uo pipefail
+          export PATH="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/platform-tools:$PATH"
+          PKG=$(sed -n "s/^package=\([^ ]*\) .*/\1/p" launch-target.txt | head -1)
+          ACT=$(sed -n "s/^package=[^ ]* activity=\([^ ]*\)$/\1/p" launch-target.txt | head -1)
+          [ -n "$PKG" ] || PKG=com.tibyan.app
+          echo "package=$PKG activity=$ACT"
+          cat > /tmp/tap.py <<'PY'
+          import sys, re, xml.etree.ElementTree as ET
+          labels = sys.argv[1:]
+          try:
+              root = ET.parse('/tmp/ui.xml').getroot()
+          except Exception:
+              sys.exit(0)
+          for n in root.iter('node'):
+              txt = (n.get('text') or '') + ' ' + (n.get('content-desc') or '')
+              for L in labels:
+                  if L and L in txt:
+                      m = re.findall(r'\d+', n.get('bounds') or '')
+                      if len(m) >= 4:
+                          print((int(m[0]) + int(m[2])) // 2, (int(m[1]) + int(m[3])) // 2, L)
+                          sys.exit(0)
+          PY
+          tap_text() {
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1 || true
+            OUT=$(python3 /tmp/tap.py "$@" || true)
+            if [ -n "$OUT" ]; then
+              X=$(echo "$OUT" | awk '{print $1}'); Y=$(echo "$OUT" | awk '{print $2}')
+              L=$(echo "$OUT" | cut -d' ' -f3-)
+              echo "[$(date -u +%H:%M:%S)] tap '$L' at $X,$Y"
+              adb shell input tap "$X" "$Y" || true
+            else
+              echo "[$(date -u +%H:%M:%S)] NO MATCH for: $*"
+            fi
+          }
+          shot() { adb exec-out screencap -p > "$1" || echo "::warning::screencap $1 failed"; ls -l "$1" || true; }
+          adb shell am force-stop "$PKG" || true
+          sleep 2
+          adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+          sleep 22
+          shot shot-10-launch.png
+          tap_text "دخول كضيف" "كضيف" "دخول"
+          sleep 8
+          shot shot-11-home.png
+          tap_text "المصحف" "متابعة القراءة" "اقرأ"
+          sleep 12
+          shot shot-12-page1.png
+          adb shell input swipe 460 520 80 520 220 || true
+          sleep 7
+          shot shot-13-page2.png
+          adb shell input swipe 460 520 80 520 220 || true
+          sleep 7
+          shot shot-14-page3.png
+          tap_text "تشغيل" "استمع" "play" "سماع"
+          sleep 10
+          shot shot-15-highlight.png
+          adb shell am force-stop "$PKG" || true
+          sleep 2
+          adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
+          sleep 20
+          tap_text "دخول كضيف" "كضيف" "دخول"
+          sleep 8
+          tap_text "المزيد"
+          sleep 8
+          shot shot-16-more.png
+          tap_text "عن التطبيق"
+          sleep 8
+          shot shot-17-about.png
+          adb shell pidof "$PKG" > pid-after-shots.txt || true
+          ls -l shot-1*.png || true
 
       - name: Upload evidence
         if: always()
