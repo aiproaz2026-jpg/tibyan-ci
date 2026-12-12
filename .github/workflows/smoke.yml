@@ -9,7 +9,7 @@ on:
         description: 'Run id that holds the nibras-release artifact'
         required: true
       taps:
-        description: 'Steps separated by ; - tap:X,Y · dtap:X,Y · swipe:X1,Y1,X2,Y2 · wait:N · shot:NAME · key:CODE · night:yes|no'
+        description: 'Steps separated by ; - tap:X,Y · dtap:X,Y · swipe:X1,Y1,X2,Y2 · wait:N · shot:NAME · key:CODE · night:yes|no · taptext:TEXT (tap the node whose text matches) · dumptext:NAME (save visible texts to text-N-NAME.txt)'
         required: false
         default: 'wait:1'
 
@@ -107,6 +107,9 @@ jobs:
           sleep 8
           adb exec-out screencap -p > shot-01-guest.png
           adb shell pidof "$PKG" | tee pid-guest.txt || true
+          # مساعد العناصر: يقرا شجرة الـuiautomator بدل إحداثيات ثابتة.
+          echo 'aW1wb3J0IHJlLCBzeXMsIHhtbC5ldHJlZS5FbGVtZW50VHJlZSBhcyBFVAptb2RlID0gc3lzLmFyZ3ZbMV0Kd2FudCA9IHN5cy5hcmd2WzJdIGlmIGxlbihzeXMuYXJndikgPiAyIGVsc2UgJycKdHJ5OgogICAgcm9vdCA9IEVULnBhcnNlKCcvdG1wL3VpLnhtbCcpLmdldHJvb3QoKQpleGNlcHQgRXhjZXB0aW9uOgogICAgcHJpbnQoJycpCiAgICByYWlzZSBTeXN0ZW1FeGl0CmlmIG1vZGUgPT0gJ2R1bXAnOgogICAgZm9yIG4gaW4gcm9vdC5pdGVyKCdub2RlJyk6CiAgICAgICAgdCA9IChuLmdldCgndGV4dCcpIG9yICcnKS5zdHJpcCgpCiAgICAgICAgZCA9IChuLmdldCgnY29udGVudC1kZXNjJykgb3IgJycpLnN0cmlwKCkKICAgICAgICBiID0gbi5nZXQoJ2JvdW5kcycpIG9yICcnCiAgICAgICAgaWYgdCBvciBkOgogICAgICAgICAgICBwcmludCgodCBvciAnLScpICsgJ1x0JyArIChkIG9yICctJykgKyAnXHQnICsgYikKICAgIHJhaXNlIFN5c3RlbUV4aXQKY2FuZCA9IFtdCmZvciBuIGluIHJvb3QuaXRlcignbm9kZScpOgogICAgdCA9IChuLmdldCgndGV4dCcpIG9yICcnKS5zdHJpcCgpCiAgICBkID0gKG4uZ2V0KCdjb250ZW50LWRlc2MnKSBvciAnJykuc3RyaXAoKQogICAgYiA9IG4uZ2V0KCdib3VuZHMnKSBvciAnJwogICAgaWYgdCA9PSB3YW50IG9yIGQgPT0gd2FudDoKICAgICAgICBjYW5kLmFwcGVuZCgoMCwgYikpCiAgICBlbGlmIHdhbnQgYW5kICh3YW50IGluIHQgb3Igd2FudCBpbiBkKToKICAgICAgICBjYW5kLmFwcGVuZCgoMSwgYikpCmlmIG5vdCBjYW5kOgogICAgcHJpbnQoJycpCiAgICByYWlzZSBTeXN0ZW1FeGl0CmNhbmQuc29ydChrZXk9bGFtYmRhIGM6IGNbMF0pCm0gPSByZS5tYXRjaChyJ1xbKFxkKyksKFxkKylcXVxbKFxkKyksKFxkKylcXScsIGNhbmRbMF1bMV0pCnByaW50KCclZCAlZCcgJSAoKGludChtLmdyb3VwKDEpKSArIGludChtLmdyb3VwKDMpKSkgLy8gMiwgKGludChtLmdyb3VwKDIpKSArIGludChtLmdyb3VwKDQpKSkgLy8gMikgaWYgbSBlbHNlICcnKQo=' | base64 -d > /tmp/uitap.py
+          python3 -c "import ast,sys; ast.parse(open('/tmp/uitap.py').read())" || echo "::error::uitap.py did not decode"
           # الخطوات المطلوبة
           i=0
           IFS=';' read -ra STEPS <<< "$TAPS"
@@ -133,6 +136,22 @@ jobs:
                 timeout 60 adb shell "settings put global auto_time 0" || true
                 timeout 60 adb shell "date $arg" || true
                 timeout 60 adb shell date | tee device-date.txt || true ;;
+              taptext)
+                adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+                adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1 || true
+                XY=$(python3 /tmp/uitap.py find "$arg" || true)
+                if [ -n "$XY" ]; then
+                  echo "taptext '$arg' -> $XY"
+                  timeout 60 adb shell input tap $XY || true
+                else
+                  echo "::warning::taptext found no node named '$arg'"
+                fi ;;
+              dumptext)
+                adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+                adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1 || true
+                python3 /tmp/uitap.py dump > "text-$i-$arg.txt" || true
+                echo "--- visible texts at step $i ---"
+                cat "text-$i-$arg.txt" || true ;;
               *) echo "::warning::unknown step $kind" ;;
             esac
             sleep 2
@@ -157,6 +176,7 @@ jobs:
             shot-*.png
             step-*.png
             pid-*.txt
+            text-*.txt
             device-clock.txt
             logcat.txt
             start.log
