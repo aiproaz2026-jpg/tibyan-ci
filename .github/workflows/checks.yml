@@ -28,6 +28,10 @@ jobs:
       EXTRA_ASSETS: ${{ inputs.extra_assets_name }}
       REF: ${{ inputs.ref || 'main' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      HADITH_EXPECTED: 8e6c35882ac54a2ad06bee193c494696a61abcd6c530650234070efd1986295e
+      HADITH_BOOKS: '17'
+      HADITH_RECORDS: '83258'
+      HADITH_FILES: '55'
     steps:
       - name: Pull the private source tree
         run: |
