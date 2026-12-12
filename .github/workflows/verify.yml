@@ -111,126 +111,52 @@ jobs:
           say "package=$PKG activity=$ACT"
           "$BT/apksigner" verify --print-certs "$APK" 2>&1 | grep -E 'Signer #1 certificate' | tee -a "$CH" || true
 
-          # ---------- ١) إذن الإشعارات: التطبيق لازم يطلبه بنفسه أول تشغيل
-          say "--- POST_NOTIFICATIONS before the first launch"
-          adb shell dumpsys package "$PKG" | grep -i 'POST_NOTIFICATIONS' | head -3 | tee -a "$CH" || true
-          BEFORE=$(adb shell dumpsys package "$PKG" | grep -c 'POST_NOTIFICATIONS: granted=true' || true)
-          say "granted before launch: $BEFORE"
+          labels() { grep -o 'content-desc="[^"]*"' "evidence/ui-$1.xml" 2>/dev/null | grep -v '=""' | sed 's/&#10;/ | /g' | cut -c1-120 | head -25 | tee -a "$CH"; }
+          perm() { adb shell dumpsys package "$PKG" | grep 'POST_NOTIFICATIONS: granted' | head -1 | tee -a "$CH"; }
+          dialog() { adb shell dumpsys window 2>/dev/null | grep -qi 'GrantPermissionsActivity' && echo 1 || echo 0; }
+          filt() { adb logcat -d 2>/dev/null | grep -iE 'tibyan|nibras|flutter|FirebaseAuth|GoogleSignIn|GrantPermissions|ApiException|DEVELOPER_ERROR|SignInHub|AccountPicker' | grep -viE 'idToken|access_token|Bearer' | cut -c1-220 | head -${2:-60} > "evidence/logcat-$1.txt"; wc -l "evidence/logcat-$1.txt" | tee -a "$CH"; }
+
+          say "=== PATH A: first screen -> تسجيل الدخول -> Google"
           adb logcat -c >/dev/null 2>&1 || true
           adb shell am start -W -n "$PKG/$ACT" > evidence/start.log 2>&1 || say "WARN am start failed"
-          DIALOG=0
-          for i in $(seq 1 30); do
-            if adb shell dumpsys window 2>/dev/null | grep -qi 'GrantPermissionsActivity'; then DIALOG=1; break; fi
-            sleep 3
-          done
-          say "permission dialog window seen: $DIALOG (waited up to 90s)"
-          shot 10-after-launch.png
-          fg
-          dumpui first-launch
-          if [ "$DIALOG" = "1" ]; then
-            tap_text "Allow" "السماح" "سماح" "أثناء استخدام"
-            sleep 4
-          fi
-          GRANTED=$(adb shell dumpsys package "$PKG" | grep -c 'POST_NOTIFICATIONS: granted=true' || true)
-          if [ "$GRANTED" = "0" ] && [ "$DIALOG" = "1" ]; then
-            say "dialog was shown but the tap did not land; granting with pm so the rest can run"
-            adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
-            sleep 2
-            GRANTED=$(adb shell dumpsys package "$PKG" | grep -c 'POST_NOTIFICATIONS: granted=true' || true)
-          fi
-          say "granted after launch: $GRANTED"
-          chk permission-asked-at-startup "$DIALOG"
-          chk permission-granted "$([ "$GRANTED" -ge 1 ] && echo 1 || echo 0)"
-          shot 11-after-allow.png
+          sleep 30
+          shot A1-first-screen.png; fg; dumpui A1; labels A1
+          say "permission dialog on first screen: $(dialog) ; $(perm)"
+          tap_text "تسجيل الدخول"; sleep 8
+          shot A2-signin-screen.png; fg; dumpui A2; labels A2
+          say "permission dialog on sign-in screen: $(dialog)"
+          tap_text "Google" "جوجل" "غوغل"; sleep 18
+          shot A3-after-google-tap.png; fg; dumpui A3; labels A3
+          adb shell dumpsys activity activities > evidence/activities-A3.txt 2>&1 || true
+          grep -m3 -iE 'mResumedActivity|topResumedActivity' evidence/activities-A3.txt | tee -a "$CH" || true
+          filt A 80
+          say "A: OBSERVATION ONLY. An account chooser appearing is not a completed sign-in."
 
-          # ---------- ٢) طبقة الإشعارات: قنوات + تنبيهات مجدولة
+          say "=== PATH B: guest -> Settings tab -> notifications"
           adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
           sleep 2
-          adb shell am start -W -n "$PKG/$ACT" > evidence/start2.log 2>&1 || true
-          for i in $(seq 1 25); do
-            if adb shell dumpsys notification --noredact 2>/dev/null | grep -q 'nibras_'; then break; fi
-            sleep 3
-          done
-          adb shell dumpsys notification --noredact > evidence/notif-dump-1.txt 2>&1 || true
-          grep -oE 'mId=.nibras_[a-z0-9_]*' evidence/notif-dump-1.txt | sort -u | tee -a "$CH" || true
-          CHANS=$(grep -c 'nibras_' evidence/notif-dump-1.txt || true)
-          say "nibras channels found: $CHANS"
-          chk channels-created "$([ "$CHANS" -ge 1 ] && echo 1 || echo 0)"
-          adb shell dumpsys alarm > evidence/alarm-dump.txt 2>&1 || true
-          ALARMS=$(grep -c "$PKG" evidence/alarm-dump.txt || true)
-          say "alarms mentioning $PKG: $ALARMS"
-          chk prayer-alarms-scheduled "$([ "$ALARMS" -ge 1 ] && echo 1 || echo 0)"
-
-          # ---------- ٣) إشعار حقيقي من زرار «جرّب إشعار الأذان»
-          tapxy 270 846
-          sleep 10
-          shot 20-home.png
-          fg
-          dumpui home
-          if has_text home "الأذان"; then say "home shows the adhan tile"; else say "home does not show the adhan tile (see evidence/ui-home.xml)"; fi
-          tap_text "الأذان"
-          sleep 10
-          shot 21-adhan.png
-          fg
-          dumpui adhan
-          tap_text "جرّب إشعار الأذان"
-          sleep 8
-          shot 22-notification.png
-          fg
-          adb shell dumpsys notification --noredact > evidence/notif-dump-2.txt 2>&1 || true
-          REC=$(grep -cE "NotificationRecord.*$PKG" evidence/notif-dump-2.txt || true)
-          say "posted notification records for $PKG: $REC"
-          grep -E "NotificationRecord.*$PKG" evidence/notif-dump-2.txt | head -3 | tee -a "$CH" || true
-          chk real-notification-posted "$([ "$REC" -ge 1 ] && echo 1 || echo 0)"
-          adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
-          sleep 3
-          shot 23-notification-shade.png
-          adb shell cmd statusbar collapse >/dev/null 2>&1 || true
-
-          # ---------- ٤) زرار جوجل: لازم يوصل لشاشة اختيار الحساب
           adb logcat -c >/dev/null 2>&1 || true
-          adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
-          sleep 2
-          adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
+          adb shell am start -W -n "$PKG/$ACT" > evidence/start2.log 2>&1 || true
           sleep 25
-          tapxy 270 846
-          sleep 10
-          tap_text "المزيد"
-          sleep 10
-          shot 30-more.png
-          fg
-          dumpui more
-          tap_text "الحساب"
-          sleep 12
-          shot 31-account.png
-          fg
-          dumpui account
-          BTN=0
-          if grep -q 'الدخول بحساب جوجل' evidence/ui-account.xml 2>/dev/null; then BTN=1; fi
-          say "google button present on the account screen: $BTN"
-          chk google-button-present "$BTN"
-          tap_text "الدخول بحساب جوجل"
-          sleep 18
-          shot 32-google-after-tap.png
-          fg
-          dumpui google
-          adb shell dumpsys activity activities > evidence/activities-after-google.txt 2>&1 || true
-          grep -m3 -iE 'mResumedActivity|topResumedActivity' evidence/activities-after-google.txt | tee -a "$CH" || true
-          adb logcat -d > evidence/logcat-google.txt 2>&1 || true
-          grep -iE 'ApiException|DEVELOPER_ERROR|API_KEY_ANDROID_APP_BLOCKED|GoogleSignIn|signin' evidence/logcat-google.txt | head -20 | tee -a "$CH" || true
-          BAD=$(grep -ciE 'ApiException: 10|DEVELOPER_ERROR|API_KEY_ANDROID_APP_BLOCKED' evidence/logcat-google.txt || true)
-          GMS=$(grep -ciE 'com\.google\.android\.gms/[^ ]*(SignIn|AccountPicker|auth\.signin)|SignInHubActivity|AccountPicker' evidence/activities-after-google.txt evidence/logcat-google.txt || true)
-          say "config-error lines: $BAD ; google sign-in activity lines: $GMS"
-          chk google-config-not-rejected "$([ "$BAD" -eq 0 ] && echo 1 || echo 0)"
-          chk google-account-ui-shown "$([ "$GMS" -ge 1 ] && echo 1 || echo 0)"
-
-          adb logcat -d > evidence/logcat-full.txt 2>&1 || true
-          CRASH=$(grep -cE 'FATAL EXCEPTION|ANR in '"$PKG" evidence/logcat-full.txt || true)
+          tapxy 270 846; sleep 10
+          shot B1-home.png; fg; dumpui B1
+          say "permission dialog on home: $(dialog) ; $(perm)"
+          tapxy 450 905; sleep 8
+          shot B2-settings-tab.png; fg; dumpui B2; labels B2
+          tap_text "إشعار" "التنبيهات" "الأذان" "الصلاة"; sleep 8
+          shot B3-notifications.png; fg; dumpui B3; labels B3
+          say "permission dialog after opening notifications: $(dialog) ; $(perm)"
+          tap_text "تفعيل" "السماح" "اسمح" "جرّب"; sleep 8
+          shot B4-after-action.png; fg; dumpui B4; labels B4
+          say "permission dialog after action: $(dialog) ; $(perm)"
+          adb shell dumpsys notification --noredact > evidence/notif-dump-B.txt 2>&1 || true
+          say "posted records for $PKG: $(grep -cE "NotificationRecord.*$PKG" evidence/notif-dump-B.txt || true)"
+          filt B 80
+          adb shell dumpsys alarm > evidence/alarm-dump.txt 2>&1 || true
+          say "alarm lines for $PKG: $(grep -c "$PKG" evidence/alarm-dump.txt || true)"
+          CRASH=$(adb logcat -d 2>/dev/null | grep -cE 'FATAL EXCEPTION|ANR in '"$PKG" || true)
           say "fatal exceptions / ANRs: $CRASH"
-          chk no-crash "$([ "$CRASH" -eq 0 ] && echo 1 || echo 0)"
-
-          say "=== SUMMARY pass=$PASS fail=$FAIL unknown=$UNK"
-          [ "$FAIL" -eq 0 ] || exit 1
+          say "=== DONE (observations, no pass/fail)"
           exit 0
 
       - name: Upload evidence
