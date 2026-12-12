@@ -394,10 +394,18 @@ jobs:
       # كل المستودع: معلومة بس، مش بوابة.
       - name: Build release APKs, one file per ABI (arm64 = delivery, x64 = emulator only)
         working-directory: src
+        env:
+          GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=3000
         run: |
           set -euo pipefail
           echo "building with APP_VERSION=$APP_VERSION"
-          flutter build apk --release --split-per-abi --target-platform "$TARGET_PLATFORM" --dart-define=APP_VERSION="$APP_VERSION"
+          ok=0
+          for i in 1 2 3; do
+            if flutter build apk --release --split-per-abi --target-platform "$TARGET_PLATFORM" --dart-define=APP_VERSION="$APP_VERSION"; then ok=1; break; fi
+            echo "::warning::build attempt $i failed; retrying after 90s"
+            sleep 90
+          done
+          test "$ok" = "1" || { echo "::error::the build failed on all 3 attempts"; exit 1; }
           ls -l build/app/outputs/flutter-apk/
 
       - name: Check each APK carries its assets
