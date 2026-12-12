@@ -530,6 +530,24 @@ jobs:
           print('kfgqpc fonts:', len(k), [x.split('/')[-1] for x in k])
           if len(k) != 8:
               problems.append(f'{len(k)} kfgqpc fonts, expected 8')
+          # صور القصص: كل مسار في kids_stories.json لازم يكون جوه الحزمة نفسها.
+          # ده الفحص اللي كان ناقص: الملفات كانت موجودة في الشجرة ومش في الـAPK،
+          # فالقصص كانت بتطلع بلوكات فاضية.
+          jf = B + 'stories-kids/kids_stories.json'
+          if jf not in names:
+              problems.append('missing ' + jf)
+          else:
+              sp = json.loads(z.read(jf))
+              refs = [q for s2 in sp for q in (s2.get('images') or []) if q]
+              miss = [q for q in refs if B + q not in names]
+              print('story image refs:', len(refs), '| missing from the APK:', len(miss))
+              if miss:
+                  problems.append(f'{len(miss)} story images are not in the APK: {miss[:5]}')
+              for pre in ('stories-kids/02/', 'stories-kids/14/', 'stories-kids/15/', 'stories-kids/26/'):
+                  k2 = sorted(n for n in names if n.startswith(B + pre))
+                  print('APK webp under', pre, len(k2))
+                  if not k2:
+                      problems.append('no webp under ' + pre)
           if problems:
               for p in problems:
                   print('::error::' + p)
