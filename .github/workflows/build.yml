@@ -441,6 +441,27 @@ jobs:
             test/zz_probe_mushaf_rects_after_load_test.dart 2>&1 | tee test-gate.log
 
       # كل المستودع: معلومة بس، مش بوابة.
+      # رندر إثبات إصلاح الخط (اقتباس القصة + نص الإشعار). مش بوابة: الصور
+      # بتترفع كـartifact وخلاص، والبوابة الحقيقية هي Test gate.
+      - name: Font-fix renders (proof images)
+        continue-on-error: true
+        working-directory: src
+        run: |
+          TIBYAN_PROOF_DIR="$GITHUB_WORKSPACE/proof" \
+            flutter test --reporter expanded test/zz_font_fix_render_test.dart 2>&1 | tee font-renders.log || true
+          ls -l "$GITHUB_WORKSPACE/proof" || true
+
+      - name: Upload font-fix renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: font-renders
+          path: |
+            proof/*.png
+            src/font-renders.log
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Build release APKs, one file per ABI (arm64 = delivery, x64 = emulator only)
         working-directory: src
         env:
