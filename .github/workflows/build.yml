@@ -964,23 +964,46 @@ jobs:
           tapxy 270 846
           sleep 10
           shot shot-21-home.png
+          # --- صفحة ١ + التظليل
           tapxy 320 880
           sleep 14
           shot shot-22-page1.png
-          adb shell input swipe 460 520 80 520 250 || true
-          sleep 8
-          shot shot-23-page2.png
-          adb shell input swipe 460 520 80 520 250 || true
-          sleep 8
-          shot shot-24-page3.png
+          tap_text "تشغيل" "استمع" "سماع" "play" || true
+          sleep 16
+          shot shot-26-highlight-page1.png
+          # --- صفحة ٢ من شيت الانتقال
+          adb shell am force-stop "$PKG" || true
+          sleep 2
+          adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
+          sleep 20
+          tapxy 270 846
+          sleep 10
+          tapxy 320 880
+          sleep 14
           tapxy 270 120
           sleep 8
-          shot shot-25-surahlist.png
-          adb shell input keyevent 4 || true
-          sleep 5
+          shot shot-25-navsheet.png
+          tap_text "رقم الصفحة" || true
+          sleep 2
+          adb shell input text "2" || true
+          sleep 2
+          tap_text "اذهب" || true
+          sleep 10
+          shot shot-23-page2.png
           tap_text "تشغيل" "استمع" "سماع" "play" || true
-          sleep 14
-          shot shot-26-highlight.png
+          sleep 16
+          shot shot-27-highlight-page2.png
+          # --- صفحة ٣ من شيت الانتقال
+          tapxy 270 120
+          sleep 8
+          tap_text "رقم الصفحة" || true
+          sleep 2
+          adb shell input text "3" || true
+          sleep 2
+          tap_text "اذهب" || true
+          sleep 10
+          shot shot-24-page3.png
+          # --- المزيد + عن التطبيق
           adb shell am force-stop "$PKG" || true
           sleep 2
           adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
@@ -989,10 +1012,10 @@ jobs:
           sleep 10
           tap_text "المزيد" || true
           sleep 8
-          shot shot-27-more.png
+          shot shot-28-more.png
           tap_text "عن التطبيق" || true
           sleep 8
-          shot shot-28-about.png
+          shot shot-29-about.png
           adb shell pidof "$PKG" > pid-after-shots.txt || true
           ls -l shot-2*.png || true
 
