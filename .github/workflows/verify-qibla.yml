@@ -1,0 +1,115 @@
+name: Qibla sensor check (magnetometer first, then the heading question)
+
+# بيشغّل شاشة القبلة على إيموليتور وبيغذّي الماجنتوميتر والأكسيليروميتر بأرقام
+# معروفة من كونسول الإيموليتور. الترتيب مقصود: الأول نتأكد إن الماجنتوميتر
+# بيتغيّر أصلًا (لو ثابت يبقى الاختبار مش صالح، مش الكود غلط)، وبعدين نحكم على
+# الرقم المعروض.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build run id whose nibras-release artifact to install'
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  qibla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Pull the APK artifact from the build run
+        uses: actions/download-artifact@v4
+        with:
+          name: nibras-release
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apk
+
+      - name: Emulator - install, open qibla, feed the sensors
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p evidence
+          APK=$(find apk -name 'app-x86_64-release.apk' | head -1)
+          [ -n "${APK:-}" ] || APK=$(find apk -name '*.apk' | head -1)
+          echo "APK: $APK" | tee evidence/apk.txt
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { tail -40 sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          timeout 180 bash -c 'echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" --force' > avd.log 2>&1 || { tail -30 avd.log; exit 1; }
+          sudo chmod 666 /dev/kvm || true
+          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 8192 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device || { tail -60 emulator.log; exit 1; }
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done' || { tail -60 emulator.log; exit 1; }
+          adb shell wm size 540x960 >/dev/null 2>&1 || true
+          adb shell wm density 240 >/dev/null 2>&1 || true
+          adb shell input keyevent 82 >/dev/null 2>&1 || true
+          adb shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
+
+          adb install -r -g "$APK" > evidence/install.log 2>&1 || { echo "FATAL install"; tail -20 evidence/install.log; exit 1; }
+          PKG=$(aapt dump badging "$APK" 2>/dev/null | sed -n "s/package: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "package=$PKG" | tee -a evidence/apk.txt
+          adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1
+          adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION >/dev/null 2>&1
+          adb shell am start -n "$PKG/com.nibras.nibras.MainActivity" > evidence/start.log 2>&1
+          sleep 12
+
+          cat > /tmp/tap.py <<'PY'
+          import sys, re, xml.etree.ElementTree as ET
+          labels = sys.argv[1:]
+          try:
+              root = ET.parse('/tmp/ui.xml').getroot()
+          except Exception:
+              sys.exit(2)
+          for n in root.iter('node'):
+              txt = (n.get('text') or '') + ' ' + (n.get('content-desc') or '')
+              for L in labels:
+                  if L and L in txt:
+                      m = re.findall(r'\d+', n.get('bounds') or '')
+                      if len(m) == 4:
+                          print((int(m[0]) + int(m[2])) // 2, (int(m[1]) + int(m[3])) // 2)
+                          sys.exit(0)
+          sys.exit(1)
+          PY
+          tap() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1; XY=$(python3 /tmp/tap.py "$@"); [ -n "$XY" ] && adb shell input tap $XY; sleep 3; }
+
+          # ضيف من بوابة الدخول لو ظهرت
+          tap "زائر" "تخطي" "بدء"
+          tap "القبلة"
+          sleep 6
+          adb shell uiautomator dump /sdcard/ui-qibla.xml > /dev/null 2>&1
+          adb pull /sdcard/ui-qibla.xml evidence/ui-qibla.xml > /dev/null 2>&1
+          adb exec-out screencap -p > evidence/qibla-before-sensors.png
+
+          # الماجنتوميتر: الراس للشمال ⇒ (0, 48, 0) · الراس للشرق ⇒ (48, 0, 0)
+          adb emu sensor set acceleration 0:0:9.8 > evidence/sensor-accel.log 2>&1
+          adb emu sensor get acceleration >> evidence/sensor-accel.log 2>&1
+          adb emu sensor set magnetic-field 0:48:0 > evidence/sensor-north.log 2>&1
+          adb emu sensor get magnetic-field >> evidence/sensor-north.log 2>&1
+          sleep 10
+          adb exec-out screencap -p > evidence/qibla-mag-north.png
+
+          adb emu sensor set magnetic-field 48:0:0 > evidence/sensor-east.log 2>&1
+          adb emu sensor get magnetic-field >> evidence/sensor-east.log 2>&1
+          sleep 10
+          adb exec-out screencap -p > evidence/qibla-mag-east.png
+
+          adb shell dumpsys sensorservice > evidence/sensorservice.txt 2>&1
+          grep -i -m 20 'magnet\|accel' evidence/sensorservice.txt | head -20 | tee evidence/sensors-summary.txt
+          ls -l evidence
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qibla-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
