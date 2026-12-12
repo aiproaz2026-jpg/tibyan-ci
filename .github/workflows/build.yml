@@ -390,7 +390,8 @@ jobs:
             test/daily_verse_tile_test.dart \
             test/webp_asset_test.dart \
             test/mushaf_semantics_test.dart \
-            test/tibyan_two_screens_test.dart 2>&1 | tee test-gate.log
+            test/tibyan_two_screens_test.dart \
+            test/zz_probe_mushaf_tap_levels_test.dart 2>&1 | tee test-gate.log
 
       # كل المستودع: معلومة بس، مش بوابة.
       - name: Build release APKs, one file per ABI (arm64 = delivery, x64 = emulator only)
