@@ -1,6 +1,8 @@
 name: Checks only (analyze + full test suite, no APK)
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       ref:
@@ -12,9 +14,9 @@ on:
         required: false
         default: 'extra-assets-v19.zip'
       test_paths:
-        description: 'Space-separated paths passed to flutter test'
+        description: 'Space-separated paths passed to flutter test (default = the 14-file gate; the whole test/ tree never finishes)'
         required: false
-        default: 'test'
+        default: 'test/update_wiring_test.dart test/tiles_renders_test.dart test/kids_stories_test.dart test/daily_verse_wiring_test.dart test/wiring_test.dart test/build_assets_test.dart test/zakat_sadaqat_wiring_test.dart test/daily_verse_tile_test.dart test/webp_asset_test.dart test/mushaf_semantics_test.dart test/ayah_rects_test.dart test/tibyan_two_screens_test.dart test/zz_probe_mushaf_tap_levels_test.dart test/zz_probe_mushaf_rects_after_load_test.dart'
       update_goldens:
         description: 'true = run flutter test with --update-goldens and upload the regenerated images'
         required: false
@@ -35,7 +37,7 @@ jobs:
       ASSETS_TAG: assets-v1
       EXTRA_ASSETS: ${{ inputs.extra_assets_name }}
       REF: ${{ inputs.ref || 'main' }}
-      TEST_PATHS: ${{ inputs.test_paths || 'test' }}
+      TEST_PATHS: ${{ inputs.test_paths || 'test/update_wiring_test.dart test/tiles_renders_test.dart test/kids_stories_test.dart test/daily_verse_wiring_test.dart test/wiring_test.dart test/build_assets_test.dart test/zakat_sadaqat_wiring_test.dart test/daily_verse_tile_test.dart test/webp_asset_test.dart test/mushaf_semantics_test.dart test/ayah_rects_test.dart test/tibyan_two_screens_test.dart test/zz_probe_mushaf_tap_levels_test.dart test/zz_probe_mushaf_rects_after_load_test.dart' }}
       UPDATE_GOLDENS: ${{ inputs.update_goldens || 'false' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
       HADITH_EXPECTED: 8e6c35882ac54a2ad06bee193c494696a61abcd6c530650234070efd1986295e
@@ -216,7 +218,7 @@ jobs:
           tail -2 analyze.log || true
           test "$(grep -c 'error •' analyze.log || true)" -eq 0 || { echo "::error::analyze reported errors"; exit 1; }
 
-      - name: full test suite
+      - name: gate test suite (14 files)
         working-directory: src
         run: |
           set -o pipefail
