@@ -1,0 +1,73 @@
+name: Notification shade renders (daily ayah body, before/after)
+
+# بيصوّر شريط الإشعارات على إيموليتور بخط النظام الحقيقي: نفس النص اللي كان
+# التطبيق بيبعته قبل الإصلاح (نص آية كامل)، والنص اللي بيبعته بعده (الموضع بس).
+# مفيش APK هنا: النص هو اللي بيتغيّر، والخط هو خط النظام.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Boot emulator and post two notifications
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p evidence
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          timeout 900 bash -c 'printf "y\n" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { tail -40 sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          timeout 180 bash -c 'echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" --force' > avd.log 2>&1 || { tail -30 avd.log; exit 1; }
+          sudo chmod 666 /dev/kvm || true
+          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 8192 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device || { tail -60 emulator.log; exit 1; }
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done' || { tail -60 emulator.log; exit 1; }
+          adb shell wm size 540x960
+          adb shell wm density 240
+          adb shell input keyevent 82
+
+          python3 - <<'PY' > /tmp/bodies.txt
+          print('آية اليوم · تبيان')
+          print('قُلِ اللَّهُ يُحْيِيكُمْ ثُمَّ يُمِيتُكُمْ ثُمَّ يُجْمَعُكُمْ إِلَىٰ يَوْمِ الْقِيَىٰمَةِ لَا رَيْبَ فِيهِ · سورة الآية ٢٥٥')
+          print('سورة الآية ٢٥٥ — افتح التطبيق لقراءة الآية')
+          PY
+          TITLE=$(sed -n 1p /tmp/bodies.txt)
+          OLD=$(sed -n 2p /tmp/bodies.txt)
+          NEW=$(sed -n 3p /tmp/bodies.txt)
+          echo "old body: $OLD" | tee evidence/bodies.txt
+          echo "new body: $NEW" | tee -a evidence/bodies.txt
+
+          adb shell "cmd notification post -S bigtext -t '$TITLE' old '$OLD'" > evidence/post-old.log 2>&1
+          sleep 4
+          adb shell cmd statusbar expand-notifications > /dev/null 2>&1
+          sleep 3
+          adb exec-out screencap -p > evidence/shade-old.png
+          adb shell cmd statusbar collapse > /dev/null 2>&1
+          adb shell cmd notification cancel old > /dev/null 2>&1
+          sleep 2
+
+          adb shell "cmd notification post -S bigtext -t '$TITLE' new '$NEW'" > evidence/post-new.log 2>&1
+          sleep 4
+          adb shell cmd statusbar expand-notifications > /dev/null 2>&1
+          sleep 3
+          adb exec-out screencap -p > evidence/shade-new.png
+          ls -l evidence
+          adb logcat -d > evidence/logcat.txt
+
+      - name: Upload shade evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shade-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
