@@ -547,7 +547,7 @@ jobs:
           else:
               sp = json.loads(z.read(jf))
               refs = [q for s2 in sp for q in (s2.get('images') or []) if q]
-              miss = [q for q in refs if B + q not in names]
+              miss = [q for q in refs if 'assets/flutter_assets/' + q not in names]
               print('story image refs:', len(refs), '| missing from the APK:', len(miss))
               if miss:
                   problems.append(f'{len(miss)} story images are not in the APK: {miss[:5]}')
