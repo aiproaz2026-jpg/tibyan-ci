@@ -35,6 +35,10 @@ on:
         description: 'Expected number of file entries in the pack manifest (grows with the pack)'
         required: false
         default: '47'
+      source_ref:
+        description: 'Commit SHA or branch in the private repo to build (default: main). Pin the exact commit for a delivery build.'
+        required: false
+        default: 'main'
       run_full_suite:
         description: 'Run the informational full test suite (slow, noisy). Off by default; the blocking gate always runs.'
         required: false
@@ -52,6 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 100
     env:
+      SOURCE_REF: ${{ inputs.source_ref || 'main' }}
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
       EXTRA_ASSETS: ${{ inputs.extra_assets_name || '' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
@@ -64,7 +69,7 @@ jobs:
       - name: Record the private source commit being built
         run: |
           set -euo pipefail
-          curl -sS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${PRIVATE_REPO}/commits/main" -o commit.json
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${PRIVATE_REPO}/commits/${SOURCE_REF}" -o commit.json
           python3 -c "import json;d=json.load(open('commit.json'));print('source_sha=' + d['sha']);print('source_msg=' + d['commit']['message'].splitlines()[0])" | tee source-commit.txt
           # البيلد مربوط بمدخله: اسم الزيب وبصمته من رسالة الكوميت، وبصمة الشجرة اللي اتبنت فعلًا.
           python3 - <<'PY' | tee -a source-commit.txt
@@ -82,7 +87,7 @@ jobs:
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo "::error::PRIVATE_REPO_TOKEN secret is not set"; exit 1; }
           curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${PRIVATE_REPO}/tarball/main" -o src.tar.gz
+            "https://api.github.com/repos/${PRIVATE_REPO}/tarball/${SOURCE_REF}" -o src.tar.gz
           echo "source_tarball_sha256=$(sha256sum src.tar.gz | cut -d' ' -f1)" | tee -a "$GITHUB_WORKSPACE/source-commit.txt"
           mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
           ls src | head -20
