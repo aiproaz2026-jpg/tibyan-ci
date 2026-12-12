@@ -58,6 +58,10 @@ jobs:
           echo "package=$PKG" | tee -a evidence/apk.txt
           adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1
           adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION >/dev/null 2>&1
+          # موقع فعلي: من غير geo fix الشاشة بتفضل على كارت «محتاجين موقعك»
+          # والقرص رمادي، فمفيش قراية أصلًا — والاختبار يبقى غير صالح.
+          adb emu geo fix 31.2357 30.0444 > evidence/geo.log 2>&1
+          adb shell settings put secure mock_location 1 > /dev/null 2>&1
           adb shell am start -n "$PKG/com.nibras.nibras.MainActivity" > evidence/start.log 2>&1
           sleep 12
 
