@@ -11,6 +11,10 @@ on:
         description: 'Optional release asset (zip) unpacked OVER the tree'
         required: false
         default: 'extra-assets-v19.zip'
+      test_paths:
+        description: 'Space-separated paths passed to flutter test'
+        required: false
+        default: 'test'
 
 permissions:
   contents: read
@@ -27,6 +31,7 @@ jobs:
       ASSETS_TAG: assets-v1
       EXTRA_ASSETS: ${{ inputs.extra_assets_name }}
       REF: ${{ inputs.ref || 'main' }}
+      TEST_PATHS: ${{ inputs.test_paths || 'test' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
       HADITH_EXPECTED: 8e6c35882ac54a2ad06bee193c494696a61abcd6c530650234070efd1986295e
       HADITH_BOOKS: '17'
@@ -211,7 +216,7 @@ jobs:
         run: |
           set -o pipefail
           set +e
-          flutter test --reporter expanded 2>&1 | tee test-all.log
+          flutter test --reporter expanded $TEST_PATHS 2>&1 | tee test-all.log
           RC=${PIPESTATUS[0]}
           exit "$RC"
           echo "--- last lines"
