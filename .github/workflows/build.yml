@@ -760,7 +760,9 @@ jobs:
           import hashlib, os, sys, zipfile
           WANT = {
               'aya_positions.json':    (373701, '770152631fa27513310a250f800487e26eff34143b9b7684a3460af8d66f7305'),
-              'mushaf_ayah_pos.json':  (198002, '629c164172188261059d86c08e71a398394c2a386846407257aec6309cec0f49'),
+              # محدّثة في ١٢ ديسمبر مع باتش ٠٧ (الـ٥٦ آية اللي كانوا ناقصين) — ٦٢٣٦ مفتاح،
+              # ٥٦ متغير، صفر مضاف/محذوف، واللمس ٥٦/٥٦.
+              'mushaf_ayah_pos.json':  (198003, '6e102b327c833335f08b7c049c5f5d036466fd04b09f002e5ba6b292c11d3823'),
               'page_juz_hizb.json':    (56507,  '052d41bd4fae498b9cd9b1e22f24952304ff52ae73cb6a49ecde46cba88e1a97'),
           }
           z = zipfile.ZipFile(sys.argv[1])
