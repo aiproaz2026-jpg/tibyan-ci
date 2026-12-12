@@ -1003,6 +1003,16 @@ jobs:
           tap_text "اذهب" || true
           sleep 10
           shot shot-24-page3.png
+          # --- صفحة ٦٠٤ (آخر صفحة): شريحة «آية …» فوق
+          tapxy 270 120
+          sleep 8
+          tap_text "رقم الصفحة" || true
+          sleep 2
+          adb shell input text "604" || true
+          sleep 2
+          tap_text "اذهب" || true
+          sleep 10
+          shot shot-30-page604.png
           # --- المزيد + عن التطبيق
           adb shell am force-stop "$PKG" || true
           sleep 2
