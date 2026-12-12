@@ -45,7 +45,7 @@ permissions:
 
 env:
   PRIVATE_REPO: aiproaz2026-jpg/tibyan-app
-  FLUTTER_VERSION: '3.50.2'
+  FLUTTER_VERSION: '3.50.3'
 
 jobs:
   build-apk:
