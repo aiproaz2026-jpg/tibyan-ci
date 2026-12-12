@@ -573,6 +573,52 @@ jobs:
 
       # الأذان في قناة الإشعار بيتجاب بالاسم وقت التشغيل، مش بـR.raw، فمفيش خطأ بناء لو ناقص.
       # جرد كامل لكل أصول الـAPK بالهاش، محسوب من الملف نفسه مش من الشجرة.
+      # كل مسار أصول ثابت بيقراه الكود لازم يكون جوّه الـAPK. الأصول هنا بتيجي
+      # من طبقة أصول فوق الشجرة، فالحكم من الـAPK مش من git — مسار موجود في
+      # الشجرة ومش في الـAPK معناه قسم فاضي في إيد المستخدم.
+      - name: Every constant asset path the code reads exists in the APK
+        working-directory: src
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          test -f "$APK" || { echo "::error::missing $APK"; exit 1; }
+          unzip -l "$APK" | awk '{print $4}' | sed 's|^assets/flutter_assets/||' | sort -u > /tmp/apk-assets.txt
+          python3 - > /tmp/code-assets.txt <<'PYCODE'
+          import re, pathlib
+          pats = [r"readAssetText\(\s*'([^']+)'", r"rootBundle\.loadString\(\s*'([^']+)'",
+                  r"Image\.asset\(\s*'([^']+)'", r"AssetImage\(\s*'([^']+)'"]
+          seen = set()
+          for base in ('lib', 'packages'):
+              for p in pathlib.Path(base).rglob('*.dart'):
+                  t = p.read_text(encoding='utf-8', errors='replace')
+                  for pat in pats:
+                      for m in re.findall(pat, t):
+                          if '$' in m or m.startswith('http'):
+                              continue
+                          seen.add(m)
+          for s in sorted(seen):
+              print(s)
+          PYCODE
+          # المسارات المستثناة: لازم يكون مكتوب جنبها السبب. الاستثناء ما بيتشالش
+          # غير لما السبب يتشال.
+          cat > /tmp/asset-allow.txt <<'ALLOW'
+          # assets/data/daily_content.json — بيقراه lib/tibyan_modules فقط، والمكتبة دي مش موصولة في التطبيق.
+          ALLOW
+          missing=0
+          while read -r a; do
+            [ -n "$a" ] || continue
+            case "$a" in \#*) continue;; esac
+            if grep -qxF "$a" /tmp/apk-assets.txt; then continue; fi
+            if grep -qxF "$a" /tmp/asset-allow.txt 2>/dev/null || grep -q " $a " /tmp/asset-allow.txt; then
+              echo "allowed-missing: $a"
+              continue
+            fi
+            echo "::error::asset path the code reads is not in the APK: $a"
+            missing=$((missing+1))
+          done < /tmp/code-assets.txt
+          echo "constant asset paths checked: $(wc -l < /tmp/code-assets.txt) · missing: $missing"
+          test "$missing" -eq 0
+
       - name: Emit a per-APK asset inventory and hadith hashes
         working-directory: src
         run: |
