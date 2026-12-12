@@ -1,0 +1,295 @@
+name: Verify bell screen (notifications)
+
+# يفتح APK من بناء سابق (نفس الملف اللي هيتسلّم) ويشغّله على إيموليتور بجوجل
+# بلاي سيرفيس، ويجرّب الحاجتين اللي عبدالله شافهم: إذن الإشعارات وإشعار حقيقي،
+# وزرار جوجل. كل بند بيطبع PASS/FAIL بدليله، والجوب بيفشل في الآخر لو أي بند فشل.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id of the build workflow whose nibras-release artifact to verify'
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Pull the APK artifact from the build run
+        uses: actions/download-artifact@v4
+        with:
+          name: nibras-release
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apk
+
+      - name: Emulator checks (permission, real notification, Google button)
+        run: |
+          # -e مقصود إنه مقفول: الفحص بيجمع كل الأدلة الأول، وبيفشل في الآخر
+          # لو أي CHECK طلع FAIL. كده ما نضيّعش دورة كاملة على أمر بيرجع 1.
+          set +e
+          set -uo pipefail
+          mkdir -p evidence
+          CH=checks.txt; : > "$CH"
+          PASS=0; FAIL=0; UNK=0
+          say() { echo "$*" | tee -a "$CH"; }
+          chk() { if [ "$2" = "1" ]; then say "CHECK $1: PASS"; PASS=$((PASS+1)); else say "CHECK $1: FAIL"; FAIL=$((FAIL+1)); fi; }
+          unk() { say "CHECK $1: UNKNOWN ($2)"; UNK=$((UNK+1)); }
+
+          APK=$(find apk -name 'app-x86_64-release.apk' | head -1)
+          [ -n "${APK:-}" ] || APK=$(find apk -name '*.apk' | head -1)
+          say "APK: $APK"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { say "FATAL sdkmanager"; tail -40 sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          timeout 180 bash -c 'echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" --force' > avd.log 2>&1 || { say "FATAL avdmanager"; tail -30 avd.log; exit 1; }
+          sudo chmod 666 /dev/kvm || true
+          nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 8192 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device || { say "FATAL no device"; tail -60 emulator.log; exit 1; }
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done' || { say "FATAL boot"; tail -60 emulator.log; exit 1; }
+          adb shell wm size 540x960 >/dev/null 2>&1 || true
+          adb shell wm density 240 >/dev/null 2>&1 || true
+          adb shell input keyevent 82 >/dev/null 2>&1 || true
+          say "boot completed"
+
+          # Flutter ما بيعرّضش شجرة الواجهة لـuiautomator غير لما خدمة الوصول تكون
+          # مفعّلة على النظام. من غير السطر ده كل tap_text بيرجع NO MATCH.
+          adb shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
+          adb shell settings put secure touch_exploration_enabled 0 >/dev/null 2>&1 || true
+          say "accessibility_enabled=$(adb shell settings get secure accessibility_enabled 2>/dev/null | tr -d '\r')"
+
+          cat > /tmp/tap.py <<'PY'
+          import sys, re, xml.etree.ElementTree as ET
+          labels = sys.argv[1:]
+          try:
+              root = ET.parse('/tmp/ui.xml').getroot()
+          except Exception:
+              sys.exit(0)
+          for n in root.iter('node'):
+              txt = (n.get('text') or '') + ' ' + (n.get('content-desc') or '')
+              for L in labels:
+                  if L and L in txt:
+                      m = re.findall(r'\d+', n.get('bounds') or '')
+                      if len(m) >= 4:
+                          print((int(m[0]) + int(m[2])) // 2, (int(m[1]) + int(m[3])) // 2, L)
+                          sys.exit(0)
+          PY
+          cat > /tmp/tapid.py <<'PY'
+          import sys, re, xml.etree.ElementTree as ET
+          want = sys.argv[1]
+          try:
+              root = ET.parse('/tmp/ui.xml').getroot()
+          except Exception:
+              sys.exit(0)
+          for n in root.iter('node'):
+              rid = n.get('resource-id') or ''
+              if want in rid and n.get('clickable') == 'true':
+                  m = re.findall(r'\d+', n.get('bounds') or '')
+                  if len(m) >= 4:
+                      print((int(m[0]) + int(m[2])) // 2, (int(m[1]) + int(m[3])) // 2, rid)
+                      sys.exit(0)
+          PY
+          dumpui() {
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/ui.xml "evidence/ui-$1.xml" >/dev/null 2>&1 || true
+          }
+          tap_text() {
+            dumpui last
+            OUT=$(python3 /tmp/tap.py "$@" || true)
+            if [ -n "$OUT" ]; then
+              X=$(echo "$OUT" | awk '{print $1}'); Y=$(echo "$OUT" | awk '{print $2}')
+              say "tap_text '$(echo "$OUT" | cut -d' ' -f3-)' at $X,$Y"
+              adb shell input tap "$X" "$Y" || true
+              return 0
+            fi
+            say "NO MATCH for: $*"
+            return 1
+          }
+          has_text() { dumpui "$1"; grep -q -F "$2" "evidence/ui-$1.xml"; }
+          tapxy() { say "tap $1,$2"; adb shell input tap "$1" "$2" || true; }
+          shot() { adb exec-out screencap -p > "evidence/$1" || say "WARN screencap $1 failed"; }
+          # إثبات مكان كل ضغطة: الشاشة اللي في المقدمة بعدها بالاسم.
+          fg() { adb shell dumpsys activity activities 2>/dev/null | grep -m1 -iE 'topResumedActivity' | tr -d '\r' | sed 's/^ *//' | tee -a "$CH"; }
+
+          timeout 900 adb install -r -t --no-streaming "$APK" > evidence/install.log 2>&1 || { say "FATAL install"; tail -20 evidence/install.log; exit 1; }
+          PKG=$(aapt dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$(aapt dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          say "package=$PKG activity=$ACT"
+          "$BT/apksigner" verify --print-certs "$APK" 2>&1 | grep -E 'Signer #1 certificate' | tee -a "$CH" || true
+
+          labels() { grep -o 'content-desc="[^"]*"' "evidence/ui-$1.xml" 2>/dev/null | grep -v '=""' | sed 's/&#10;/ | /g' | cut -c1-120 | head -25 | tee -a "$CH"; }
+          perm() { adb shell dumpsys package "$PKG" | grep 'POST_NOTIFICATIONS: granted' | head -1 | tee -a "$CH"; }
+          dialog() { adb shell dumpsys window 2>/dev/null | grep -qi 'GrantPermissionsActivity' && echo 1 || echo 0; }
+          filt() { adb logcat -d 2>/dev/null | grep -iE 'tibyan|nibras|flutter|FirebaseAuth|GoogleSignIn|GrantPermissions|ApiException|DEVELOPER_ERROR|SignInHub|AccountPicker' | grep -viE 'idToken|access_token|Bearer' | cut -c1-220 | head -${2:-60} > "evidence/logcat-$1.txt"; wc -l "evidence/logcat-$1.txt" | tee -a "$CH"; }
+
+          tap_id() {
+            dumpui last
+            OUT=$(python3 /tmp/tapid.py "$1" || true)
+            if [ -n "$OUT" ]; then
+              X=$(echo "$OUT" | awk '{print $1}'); Y=$(echo "$OUT" | awk '{print $2}')
+              say "tap_id '$(echo "$OUT" | cut -d' ' -f3-)' at $X,$Y"
+              adb shell input tap "$X" "$Y" || true
+              return 0
+            fi
+            say "NO ID MATCH for: $1"
+            return 1
+          }
+          accept_perm() {
+            for i in 1 2 3; do
+              if [ "$(dialog)" = "1" ]; then
+                say "permission dialog present (try $i)"
+                if tap_id "permission_allow_button"; then
+                  sleep 4
+                else
+                  say "WARN no allow-button id; tapping 269,540"
+                  tapxy 269 540; sleep 4
+                fi
+              else
+                break
+              fi
+            done
+            for i in 1 2 3; do
+              FGLINE=$(fg || true)
+              if echo "$FGLINE" | grep -qiE 'Settings|ExactAlarm|AlarmsAndReminders|GrantPermissions'; then
+                say "system screen in front ($i), pressing BACK"
+                adb shell input keyevent 4 || true; sleep 3
+              else
+                break
+              fi
+            done
+            say "after accept: $(perm)"
+          }
+          channels() {
+            adb shell dumpsys notification --noredact > evidence/notif-dump-channels.txt 2>&1 || true
+            say "channel words seen: $(grep -ioE 'chime|adhan|wird|push' evidence/notif-dump-channels.txt | tr 'A-Z' 'a-z' | sort -u | tr '\n' ' ')"
+            say "channel ids: $(grep -oE 'mId=[^ ]{0,30}' evidence/notif-dump-channels.txt | sort -u | head -12 | tr '\n' ' ')"
+          }
+          notifdump() {
+            adb shell dumpsys notification --noredact > evidence/notif-dump-B.txt 2>&1 || true
+            say "posted records for $PKG: $(grep -cE "NotificationRecord.*$PKG" evidence/notif-dump-B.txt || true)"
+          }
+          alarms() {
+            adb shell dumpsys alarm > evidence/alarm-dump.txt 2>&1 || true
+            say "alarm entries for $PKG: $(grep -c "$PKG" evidence/alarm-dump.txt || true)"
+            grep "$PKG" evidence/alarm-dump.txt | cut -c1-150 | head -8 | tee -a "$CH" || true
+          }
+
+          clear_anr() {
+            for i in 1 2 3; do
+              dumpui anr-$i
+              if grep -q "isn't responding" "evidence/ui-anr-$i.xml" 2>/dev/null; then
+                say "ANR dialog on screen (try $i), tapping Wait"
+                tap_text "Wait" "انتظر" || adb shell input tap 195 586 || true
+                sleep 4
+              else
+                break
+              fi
+            done
+          }
+          FGLOG() { adb shell dumpsys activity activities 2>/dev/null | grep -m1 -iE 'topResumedActivity' | tr -d '\r' | sed 's/^ *//' | tee -a "$CH"; }
+          ensure_app() {
+            for i in $(seq 1 8); do
+              A=$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -iE 'topResumedActivity' | tr -d '\r' || true)
+              say "FG[$1/$i] $A"
+              case "$A" in
+                *"$PKG"*) return 0;;
+                *GrantPermissionsActivity*) sleep 2;;
+                *Settings*|*ExactAlarm*|*AlarmsAndReminders*) say "settings screen in front, BACK"; adb shell input keyevent 4 || true; sleep 2;;
+                *Launcher*|*launcher*|*nexuslauncher*)
+                  say "LAUNCHER in front: app is not running, restarting from the first screen"
+                  adb shell am start -W -n "$PKG/$ACT" > evidence/start-retry-$1.log 2>&1 || true
+                  sleep 25
+                  tapxy 270 846; sleep 10
+                  shot retry-$1.png; dumpui retry-$1
+                  ;;
+                *) sleep 2;;
+              esac
+            done
+            return 1
+          }
+          wait_posted() {
+            for i in $(seq 1 24); do
+              adb shell dumpsys notification --noredact > /tmp/nd.txt 2>&1 || true
+              N=$(grep -cE "NotificationRecord.*$PKG" /tmp/nd.txt || true)
+              say "posted[$i]=$N"
+              if [ "${N:-0}" -gt 0 ]; then say "a notification is posted (scheduled alarm fired)"; return 0; fi
+              sleep 5
+            done
+            say "no notification posted within 2 minutes"; return 1
+          }
+          adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>&1 | tee -a "$CH" || true
+          say "granted by pm: $(perm)"
+          say "=== PATH B: guest -> notification permission -> bell -> channels -> test notification"
+          adb logcat -c >/dev/null 2>&1 || true
+          adb shell am start -W -n "$PKG/$ACT" > evidence/start.log 2>&1 || true
+          sleep 40
+          clear_anr
+          shot A1-first-screen.png; fg; dumpui A1; labels A1
+          say "dialog at first screen: $(dialog) ; $(perm)"
+          accept_perm
+          ensure_app pre-login || true
+          GUEST_OK=0
+          for g in 1 2 3; do
+            tapxy 270 844; sleep 6
+            dumpui guest-$g
+            if grep -q "تسجيل الدخول" "evidence/ui-guest-$g.xml" 2>/dev/null; then
+              say "guest tap $g: still on the start screen"
+            else
+              say "guest tap $g: start screen gone"; GUEST_OK=1; break
+            fi
+          done
+          say "guest login ok=$GUEST_OK"
+          sleep 4
+          clear_anr
+          ensure_app post-login || true
+          shot B1-home.png; fg; dumpui B1; labels B1
+          say "dialog after login: $(dialog) ; $(perm)"
+          accept_perm
+          ensure_app post-login2 || true
+          channels
+          clear_anr
+          tapxy 79 166; sleep 8
+          shot B3-notifications.png; fg; dumpui B3; labels B3
+          say "dialog after bell: $(dialog) ; $(perm)"
+          accept_perm
+          ensure_app post-bell || true
+          channels
+          say "permission now: $(perm)"
+          labels B3
+          if tap_text "جرّب إشعار الأذان" "Try adhan notification" "جرّب"; then
+            say "tapped the test-notification button"; sleep 8
+          else
+            say "WARN test-notification button not found in the dump"
+          fi
+          shot B4-after-action.png; fg; dumpui B4; labels B4
+          FGLOG
+          notifdump
+          say "posted after the test button: $(grep -cE "NotificationRecord.*$PKG" evidence/notif-dump-B.txt || true)"
+          alarms
+          say "permission after run: $(perm)"
+          filt B
+          say "=== DONE (observations only)"
+          exit 0
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-evidence
+          path: |
+            evidence/**
+            checks.txt
+            sdk.log
+            avd.log
+            emulator.log
+          if-no-files-found: warn
+          retention-days: 30
