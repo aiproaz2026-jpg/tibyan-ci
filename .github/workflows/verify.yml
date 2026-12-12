@@ -133,6 +133,10 @@ jobs:
           say "A: OBSERVATION ONLY. An account chooser appearing is not a completed sign-in."
 
           say "=== PATH B: guest -> Settings tab -> notifications"
+          # Path A leaves Google's own sign-in screen in front: close it so Path B starts in OUR app.
+          adb shell am force-stop com.google.android.gms >/dev/null 2>&1 || true
+          adb shell input keyevent 3 >/dev/null 2>&1 || true
+          sleep 2
           adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
           sleep 2
           adb logcat -c >/dev/null 2>&1 || true
@@ -156,6 +160,17 @@ jobs:
           say "alarm lines for $PKG: $(grep -c "$PKG" evidence/alarm-dump.txt || true)"
           CRASH=$(adb logcat -d 2>/dev/null | grep -cE 'FATAL EXCEPTION|ANR in '"$PKG" || true)
           say "fatal exceptions / ANRs: $CRASH"
+          say "=== PATH C: guest -> Qibla tab (item 102)"
+          adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+          sleep 2
+          adb shell am start -W -n "$PKG/$ACT" > evidence/start3.log 2>&1 || true
+          sleep 25
+          tapxy 270 846; sleep 10
+          shot C1-home.png; fg
+          tapxy 213 900; sleep 8
+          shot C2-qibla-tab.png; fg; dumpui C2; labels C2
+          say "=== NOT EXECUTED steps (a tap_text that found nothing): $(grep -c '^NO MATCH' "$CH")"
+          grep '^NO MATCH' "$CH" | tee -a "$CH.nomatch" || true
           say "=== DONE (observations, no pass/fail)"
           exit 0
 
