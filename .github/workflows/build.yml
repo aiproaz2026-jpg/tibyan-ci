@@ -14,7 +14,7 @@ on:
       extra_assets_name:
         description: 'Optional release asset (zip) unpacked OVER the tree after tibyan-assets.tar.gz'
         required: false
-        default: ''
+        default: 'extra-assets-v19.zip'
       target_platform:
         description: 'value passed to flutter build --target-platform'
         required: false
@@ -22,19 +22,19 @@ on:
       hadith_expected:
         description: 'Expected composite fingerprint of the hadith books (changes with each pack version)'
         required: false
-        default: 'a216283d0e9334366ec60b53570351aa7c1460c6294124dfe56219bfe1ddf8a8'
+        default: '8e6c35882ac54a2ad06bee193c494696a61abcd6c530650234070efd1986295e'
       hadith_books:
         description: 'Expected number of works in the hadith pack'
         required: false
-        default: '15'
+        default: '17'
       hadith_records:
         description: 'Expected number of hadith records in the pack'
         required: false
-        default: '81637'
+        default: '83258'
       hadith_files:
         description: 'Expected number of file entries in the pack manifest (grows with the pack)'
         required: false
-        default: '47'
+        default: '55'
       source_ref:
         description: 'Commit SHA or branch in the private repo to build (default: main). Pin the exact commit for a delivery build.'
         required: false
@@ -58,12 +58,12 @@ jobs:
     env:
       SOURCE_REF: ${{ inputs.source_ref || 'main' }}
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
-      EXTRA_ASSETS: ${{ inputs.extra_assets_name || '' }}
+      EXTRA_ASSETS: ${{ inputs.extra_assets_name || 'extra-assets-v19.zip' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
-      HADITH_EXPECTED: ${{ inputs.hadith_expected || 'a216283d0e9334366ec60b53570351aa7c1460c6294124dfe56219bfe1ddf8a8' }}
-      HADITH_BOOKS: ${{ inputs.hadith_books || '15' }}
-      HADITH_RECORDS: ${{ inputs.hadith_records || '81637' }}
-      HADITH_FILES: ${{ inputs.hadith_files || '47' }}
+      HADITH_EXPECTED: ${{ inputs.hadith_expected || '8e6c35882ac54a2ad06bee193c494696a61abcd6c530650234070efd1986295e' }}
+      HADITH_BOOKS: ${{ inputs.hadith_books || '17' }}
+      HADITH_RECORDS: ${{ inputs.hadith_records || '83258' }}
+      HADITH_FILES: ${{ inputs.hadith_files || '55' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
       - name: Record the private source commit being built
@@ -437,6 +437,46 @@ jobs:
           done
           test "$ok" = "1" || { echo "::error::the build failed on all 3 attempts"; exit 1; }
           ls -l build/app/outputs/flutter-apk/
+
+      # share_plus's FileProvider has to be in the manifest the APK ships with,
+      # otherwise sharing an image crashes on a real device and nowhere else.
+      - name: The share_plus provider in the merged manifest
+        working-directory: src
+        run: |
+          set -euo pipefail
+          F=$(grep -rl 'flutter\.share_provider' --include=AndroidManifest.xml build/app 2>/dev/null | head -1 || true)
+          if [ -z "$F" ]; then
+            echo "no merged manifest mentions flutter.share_provider; manifests found:"
+            find build/app -name AndroidManifest.xml | head -20
+            echo "::error::the share_plus provider is missing from the merged manifest"
+            exit 1
+          fi
+          echo "merged manifest: $F"
+          echo "--- provider elements"
+          sed -n '/<provider/,/<\/provider>/p' "$F"
+          python3 - "$F" <<'PY'
+          import re, sys
+          t = open(sys.argv[1], encoding='utf-8').read()
+          blocks = re.findall(r'<provider\b.*?(?:/>|</provider>)', t, re.S)
+          share = [b for b in blocks if 'share_provider' in b]
+          print('--- providers in the merged manifest: %d' % len(blocks))
+          print('--- share_plus provider:')
+          print(share[0].strip() if share else 'MISSING')
+          if not share:
+              sys.exit(1)
+          b = share[0]
+          checks = [
+              ('com.tibyan.app.flutter.share_provider' in b, 'authority = com.tibyan.app.flutter.share_provider'),
+              ('grantUriPermissions="true"' in b, 'grantUriPermissions="true"'),
+              ('android.support.FILE_PROVIDER_PATHS' in b, 'meta-data android.support.FILE_PROVIDER_PATHS'),
+              ('@xml/flutter_share_file_paths' in b, 'android:resource="@xml/flutter_share_file_paths"'),
+          ]
+          bad = 0
+          for cond, label in checks:
+              print(('OK   ' if cond else 'FAIL ') + label)
+              bad += 0 if cond else 1
+          sys.exit(1 if bad else 0)
+          PY
 
       - name: Check each APK carries its assets
         working-directory: src
