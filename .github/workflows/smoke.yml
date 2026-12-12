@@ -9,7 +9,7 @@ on:
         description: 'Run id that holds the nibras-release artifact'
         required: true
       taps:
-        description: 'Steps separated by ; - tap:X,Y · swipe:X1,Y1,X2,Y2 · wait:N · shot:NAME · key:CODE'
+        description: 'Steps separated by ; - tap:X,Y · dtap:X,Y · swipe:X1,Y1,X2,Y2 · wait:N · shot:NAME · key:CODE · night:yes|no'
         required: false
         default: 'wait:1'
 
@@ -124,6 +124,7 @@ jobs:
               wait) sleep "$arg" ;;
               shot) adb exec-out screencap -p > "step-$i-$arg.png" || true ;;
               key) timeout 60 adb shell input keyevent "$arg" || true ;;
+              night) timeout 60 adb shell cmd uimode night "$arg" || true ;;
               *) echo "::warning::unknown step $kind" ;;
             esac
             sleep 2
