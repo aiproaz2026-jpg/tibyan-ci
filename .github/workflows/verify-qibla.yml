@@ -80,8 +80,25 @@ jobs:
           PY
           tap() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1; XY=$(python3 /tmp/tap.py "$@"); [ -n "$XY" ] && adb shell input tap $XY; sleep 3; }
 
-          # ضيف من بوابة الدخول لو ظهرت
-          tap "زائر" "تخطي" "بدء"
+          # بوابة الدخول: زرار الضيف مش دايمًا ليه وصف في الشجرة، فبعد المحاولة
+          # بالوصف بنجرّب الإحداثية المجرّبة (270,844) لحد ما الشاشة تتغيّر.
+          tap "زائر" "ضيف" "تخطي" "بدء"
+          for i in 1 2 3; do
+            adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+            adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1
+            if grep -q 'تسجيل الدخول' /tmp/ui.xml; then
+              echo "still on login, tapping the guest coordinate (try $i)"
+              adb shell input tap 270 844
+              sleep 6
+            else
+              break
+            fi
+          done
+          adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+          adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1
+          grep -o 'content-desc="[^"]*"' /tmp/ui.xml | head -15 > evidence/ui-after-login.txt
+          tap "القبلة"
+          sleep 5
           tap "القبلة"
           sleep 6
           adb shell uiautomator dump /sdcard/ui-qibla.xml > /dev/null 2>&1
