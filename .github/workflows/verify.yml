@@ -38,7 +38,7 @@ jobs:
           [ -n "${APK:-}" ] || APK=$(find apk -name '*.apk' | head -1)
           say "APK: $APK"
           export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)
           export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
           yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
           timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { say "FAIL sdkmanager"; tail -40 sdk.log; exit 1; }
@@ -93,8 +93,8 @@ jobs:
 
           # ---------- ١) إذن الإشعارات لازم يتطلب من التطبيق نفسه أول فتح
           say "--- POST_NOTIFICATIONS before the first launch"
-          adb shell dumpsys package "$PKG" | grep -i 'POST_NOTIFICATIONS' | head -3 | tee -a "$CH"
-          BEFORE=$(adb shell dumpsys package "$PKG" | grep -c 'POST_NOTIFICATIONS: granted=true')
+          adb shell dumpsys package "$PKG" | grep -i 'POST_NOTIFICATIONS' | head -3 | tee -a "$CH" || true
+          BEFORE=$(adb shell dumpsys package "$PKG" | grep -c 'POST_NOTIFICATIONS: granted=true' || true)
           say "granted before launch: $BEFORE"
           adb logcat -c >/dev/null 2>&1 || true
           adb shell am start -W -n "$PKG/$ACT" > evidence/start.log 2>&1 || say "WARN am start failed"
@@ -104,7 +104,7 @@ jobs:
           tap_text "Allow" "السماح" "سماح"
           sleep 4
           shot 11-after-allow.png
-          AFTER=$(adb shell dumpsys package "$PKG" | grep -c 'POST_NOTIFICATIONS: granted=true')
+          AFTER=$(adb shell dumpsys package "$PKG" | grep -c 'POST_NOTIFICATIONS: granted=true' || true)
           say "granted after launch: $AFTER"
           if [ "$AFTER" -ge 1 ] && [ "$BEFORE" -eq 0 ]; then say "CHECK permission-asked-at-startup: PASS"; else say "CHECK permission-asked-at-startup: FAIL (before=$BEFORE after=$AFTER)"; fi
 
