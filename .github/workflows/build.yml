@@ -142,6 +142,9 @@ jobs:
             cp -f "$f" "assets/$rel"
             echo "override: assets/$rel <- $f ($(stat -c%s "assets/$rel") bytes)"
           done < <(find assets_override -type f | sort)
+          FSZ=$(stat -c%s assets/fonts/AmiriQuran-Regular.ttf)
+          echo "assets/fonts/AmiriQuran-Regular.ttf: $FSZ bytes"
+          test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
           SZ=$(stat -c%s assets/ramadan/ramadan_content.json)
           echo "assets/ramadan/ramadan_content.json: $SZ bytes"
           test "$SZ" -eq 26842 || { echo "::error::ramadan_content.json is $SZ bytes, expected 26842"; exit 1; }
