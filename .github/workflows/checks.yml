@@ -1,0 +1,122 @@
+name: Checks only (analyze + full test suite, no APK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch or SHA in the private source repo to check'
+        required: false
+        default: 'main'
+      extra_assets_name:
+        description: 'Optional release asset (zip) unpacked OVER the tree'
+        required: false
+        default: 'extra-assets-v19.zip'
+
+permissions:
+  contents: read
+
+env:
+  PRIVATE_REPO: aiproaz2026-jpg/tibyan-app
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ASSETS_TAG: assets-v1
+      EXTRA_ASSETS: ${{ inputs.extra_assets_name }}
+      REF: ${{ inputs.ref || 'main' }}
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+    steps:
+      - name: Pull the private source tree
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/tarball/${REF}" -o src.tar.gz
+          echo "source_tarball_sha256=$(sha256sum src.tar.gz | cut -d' ' -f1)" | tee source-commit.txt
+          echo "ref=${REF}" | tee -a source-commit.txt
+          mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
+          test -f src/pubspec.yaml
+
+      - name: Pull the private build assets
+        working-directory: src
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${ASSETS_TAG}" -o release.json
+          for f in tibyan-assets.tar.gz signing.tar.gz; do
+            id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))")
+            test -n "$id" || { echo "::error::asset $f missing on tag ${ASSETS_TAG}"; exit 1; }
+            curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
+            tar xzf "$f" -C .
+          done
+          echo "asset files: $(find assets -type f | wc -l)"
+
+      - name: Layer extra assets on top (optional)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          if [ -z "${EXTRA_ASSETS}" ]; then echo "no extra assets layer requested"; exit 0; fi
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS}'),''))")
+          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS} missing on tag ${ASSETS_TAG}"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets.zip
+          unzip -o extra-assets.zip -d .
+          echo "after layer: $(find assets -type f | wc -l) files"
+
+      - name: Apply repo overrides over the asset layers
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -d assets_override || { echo "no assets_override directory"; exit 0; }
+          while IFS= read -r f; do
+            rel="${f#assets_override/}"
+            mkdir -p "assets/$(dirname "$rel")"
+            cp -f "$f" "assets/$rel"
+            echo "override: assets/$rel <- $f ($(stat -c%s "assets/$rel") bytes)"
+          done < <(find assets_override -type f | sort)
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: pub get
+        working-directory: src
+        run: |
+          set -o pipefail
+          flutter pub get 2>&1 | tee pubget.log
+
+      - name: analyze
+        working-directory: src
+        run: |
+          set -o pipefail
+          flutter analyze 2>&1 | tee analyze.log
+
+      - name: full test suite
+        working-directory: src
+        run: |
+          set -o pipefail
+          flutter test --reporter expanded 2>&1 | tee test-all.log || true
+          echo "--- last lines"
+          tail -5 test-all.log || true
+          echo "--- failing tests (first 30)"
+          grep -E '\[E\]' test-all.log | head -30 || true
+          echo "--- summary"
+          grep -E "^[0-9]+:[0-9]+ \+[0-9]+" test-all.log | tail -1 || true
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checks-logs
+          path: |
+            source-commit.txt
+            src/pubget.log
+            src/analyze.log
+            src/test-all.log
+          if-no-files-found: warn
+          retention-days: 14
