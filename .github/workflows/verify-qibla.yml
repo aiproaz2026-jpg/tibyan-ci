@@ -105,6 +105,41 @@ jobs:
           sleep 5
           tap "القبلة"
           sleep 6
+
+          # كارت «محتاجين موقعك» جوه التطبيق: اضغطه، وبعدها اسمح لحوار النظام.
+          cat > /tmp/allow.py <<'PYALLOW'
+          import re, sys, xml.etree.ElementTree as ET
+          root = ET.parse('/tmp/ui.xml').getroot()
+          for n in root.iter('node'):
+              rid = n.get('resource-id') or ''
+              if 'permission_allow' in rid:
+                  m = re.findall(r'\d+', n.get('bounds') or '')
+                  if len(m) == 4:
+                      print((int(m[0]) + int(m[2])) // 2, (int(m[1]) + int(m[3])) // 2)
+                      sys.exit(0)
+          sys.exit(1)
+          PYALLOW
+          for attempt in 1 2 3; do
+            adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+            adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1
+            if grep -q 'اسمح بالموقع' /tmp/ui.xml; then
+              echo "in-app location card found (try $attempt)"
+              tap "اسمح بالموقع"
+            fi
+            adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+            adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1
+            XY=$(python3 /tmp/allow.py 2>/dev/null)
+            if [ -n "${XY:-}" ]; then
+              echo "system permission dialog: tapping allow at $XY (try $attempt)"
+              adb shell input tap $XY
+              sleep 4
+            fi
+            adb emu geo fix 31.2357 30.0444 >> evidence/geo.log 2>&1
+            sleep 5
+          done
+          adb shell uiautomator dump /sdcard/ui-qibla2.xml > /dev/null 2>&1
+          adb pull /sdcard/ui-qibla2.xml evidence/ui-qibla2.xml > /dev/null 2>&1
+          adb exec-out screencap -p > evidence/qibla-after-allow.png
           adb shell uiautomator dump /sdcard/ui-qibla.xml > /dev/null 2>&1
           adb pull /sdcard/ui-qibla.xml evidence/ui-qibla.xml > /dev/null 2>&1
           adb exec-out screencap -p > evidence/qibla-before-sensors.png
