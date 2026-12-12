@@ -1016,11 +1016,13 @@ jobs:
           tapxy 270 120
           sleep 8
           shot shot-25-navsheet.png
-          tap_text "رقم الصفحة" || true
-          sleep 2
+          tapxy 340 487
+          sleep 1
+          adb shell input keyevent 123 || true
+          for k in 1 2 3 4 5 6; do adb shell input keyevent 67 || true; done
           adb shell input text "2" || true
-          sleep 2
-          tap_text "اذهب" || true
+          sleep 1
+          tapxy 80 487
           sleep 10
           shot shot-23-page2.png
           tap_text "تشغيل" "استمع" "سماع" "play" || true
@@ -1029,21 +1031,25 @@ jobs:
           # --- صفحة ٣ من شيت الانتقال
           tapxy 270 120
           sleep 8
-          tap_text "رقم الصفحة" || true
-          sleep 2
+          tapxy 340 487
+          sleep 1
+          adb shell input keyevent 123 || true
+          for k in 1 2 3 4 5 6; do adb shell input keyevent 67 || true; done
           adb shell input text "3" || true
-          sleep 2
-          tap_text "اذهب" || true
+          sleep 1
+          tapxy 80 487
           sleep 10
           shot shot-24-page3.png
           # --- صفحة ٦٠٤ (آخر صفحة): شريحة «آية …» فوق
           tapxy 270 120
           sleep 8
-          tap_text "رقم الصفحة" || true
-          sleep 2
+          tapxy 340 487
+          sleep 1
+          adb shell input keyevent 123 || true
+          for k in 1 2 3 4 5 6; do adb shell input keyevent 67 || true; done
           adb shell input text "604" || true
-          sleep 2
-          tap_text "اذهب" || true
+          sleep 1
+          tapxy 80 487
           sleep 10
           shot shot-30-page604.png
           # --- المزيد + عن التطبيق
