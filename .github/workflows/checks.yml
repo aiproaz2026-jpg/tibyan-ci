@@ -81,6 +81,103 @@ jobs:
           echo "assets/fonts/AmiriQuran-Regular.ttf: $FSZ bytes"
           test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
 
+      - name: Let the code tree win over the asset layers
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -f ../src.tar.gz || { echo "::error::the source tarball is gone, cannot restore the code assets"; exit 1; }
+          rm -rf /tmp/src-assets && mkdir -p /tmp/src-assets
+          tar xzf ../src.tar.gz -C /tmp/src-assets --strip-components=1
+          if [ -d /tmp/src-assets/assets ]; then
+            cp -a /tmp/src-assets/assets/. assets/
+            echo "re-applied the code tree's assets over the layers"
+            echo "assets files after the re-apply: $(find assets -type f | wc -l)"
+            echo "asbab.json bytes: $(stat -c%s assets/asbab/asbab.json 2>/dev/null || echo missing)"
+            echo "kfgqpc fonts: $(find assets/fonts/kfgqpc -type f 2>/dev/null | wc -l)"
+          else
+            echo "::error::the code tree ships no assets/ directory"
+            exit 1
+          fi
+
+      # لازم نسخة kids_stories.json المعتمدة هي اللي تفوز بعد كل الطبقات.
+      - name: Verify the kids-stories layer is the approved copy
+        working-directory: src
+        run: |
+          set -euo pipefail
+          F=assets/stories-kids/kids_stories.json
+          test -f "$F" || { echo "::error::$F is missing after the layers"; exit 1; }
+          echo "--- $F"
+          sha256sum "$F"
+          echo "bytes: $(stat -c%s "$F")"
+          echo "--- ls assets/stories-kids/01/"
+          ls -l assets/stories-kids/01/ || true
+          echo "webp total: $(find assets/stories-kids -name '*.webp' | wc -l)"
+          echo "webp mentions in json: $(grep -c webp "$F" || true)"
+          echo "png total: $(find assets/stories-kids -name '*.png' | wc -l)"
+          GOT_SHA=$(sha256sum "$F" | cut -d' ' -f1)
+          GOT_BYTES=$(stat -c%s "$F")
+          if [ "$GOT_SHA" != "d7be41975d3b3e1a5dd5781dd6a41d4fe10f6d0cd0cc7b5cdaa6091930842dc2" ] || [ "$GOT_BYTES" != "43162" ]; then
+            echo "::error::kids_stories.json is NOT the approved copy (sha=$GOT_SHA bytes=$GOT_BYTES)"; exit 1
+          fi
+          if [ "$(find assets/stories-kids -name '*.webp' | wc -l)" != "155" ]; then
+            echo "::error::webp count is not 155"; exit 1
+          fi
+          python3 -c "import json,os,sys; d=json.load(open('assets/stories-kids/kids_stories.json',encoding='utf-8')); miss=[(s['id'],p) for s in d for p in (s.get('images') or []) if p and not os.path.exists(p)]; print('::error::story images referenced but not shipped: %s' % (miss[:5],)) if miss else print('every story image path resolves'); sys.exit(1 if miss else 0)"
+          echo "kids-stories layer verified"
+
+      # الفهرس بيتبنى من الأصول اللي في الطبقة نفسها، فمستحيل يتباعد عن الحزمة.
+      # (زيب الكود مابيبعتش ths.index.gz، فالبناء هو اللي بيعمله.)
+      - name: Build the search index from the shipped assets
+        working-directory: src
+        run: |
+          set -euo pipefail
+          echo "[$(date -u +%H:%M:%S)] building the tafsir+hadith index"
+          ls -l assets/hadith | head -5
+          echo "tafsir shards: $(find assets/tafsir -type f | wc -l)"
+          timeout 1800 python3 packages/nebras_tafsir_hadith_search/tool/build_index.py \
+            --hadith-dir assets/hadith \
+            --tafsir-dir assets/tafsir \
+            --quran assets/data/quran.json \
+            --out packages/nebras_tafsir_hadith_search/assets/index
+          echo "[$(date -u +%H:%M:%S)] index built"
+          ls -l packages/nebras_tafsir_hadith_search/assets/index/
+
+      - name: Verify the rebuilt index matches the pack it was built from
+        working-directory: src
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys
+          pack = json.load(open('assets/hadith/manifest.json'))
+          idx = json.load(open('packages/nebras_tafsir_hadith_search/assets/index/ths_manifest.json'))
+          want = int(os.environ.get('HADITH_RECORDS') or 0)
+          frozen = str(pack.get('frozen_at') or '')
+          built = str(idx.get('builtAt') or '')
+          print('pack frozen_at   :', frozen)
+          print('index builtAt    :', built)
+          print('pack books       :', len(pack.get('books', [])), '| index books:', len(idx.get('books', [])))
+          print('pack records     :', pack.get('total_records'), '| index hadithDocs:', idx.get('hadithDocs'))
+          print('index tafsirDocs :', idx.get('tafsirDocs'), '| docs:', idx.get('docs'))
+          print('index bytes      :', idx.get('indexBytes'), '/ gz', idx.get('indexGzipBytes'))
+          problems = []
+          pack_records = pack.get('total_records')
+          if pack_records != want:
+              problems.append(f'the pack manifest total_records {pack_records} != HADITH_RECORDS {want}')
+          if idx.get('hadithDocs') != want:
+              problems.append(f'index hadithDocs {idx.get("hadithDocs")} != the pack records {want}')
+          if idx.get('hadithDocs') != pack_records:
+              problems.append(f'index hadithDocs {idx.get("hadithDocs")} != the pack manifest total_records {pack_records}')
+          if not built:
+              problems.append('the rebuilt index manifest has no builtAt')
+          elif frozen and built[:10] < frozen[:10]:
+              problems.append(f'index builtAt {built} is older than the pack frozen_at {frozen}')
+          if problems:
+              for pr in problems:
+                  print('::error::' + pr)
+              sys.exit(1)
+          print('the rebuilt index matches the pack it was built from')
+          PY
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -109,7 +206,10 @@ jobs:
         working-directory: src
         run: |
           set -o pipefail
-          flutter test --reporter expanded 2>&1 | tee test-all.log || true
+          set +e
+          flutter test --reporter expanded 2>&1 | tee test-all.log
+          RC=${PIPESTATUS[0]}
+          exit "$RC"
           echo "--- last lines"
           tail -5 test-all.log || true
           echo "--- failing tests (first 30)"
