@@ -15,6 +15,10 @@ on:
         description: 'Space-separated paths passed to flutter test'
         required: false
         default: 'test'
+      update_goldens:
+        description: 'true = run flutter test with --update-goldens and upload the regenerated images'
+        required: false
+        default: 'false'
 
 permissions:
   contents: read
@@ -32,6 +36,7 @@ jobs:
       EXTRA_ASSETS: ${{ inputs.extra_assets_name }}
       REF: ${{ inputs.ref || 'main' }}
       TEST_PATHS: ${{ inputs.test_paths || 'test' }}
+      UPDATE_GOLDENS: ${{ inputs.update_goldens || 'false' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
       HADITH_EXPECTED: 8e6c35882ac54a2ad06bee193c494696a61abcd6c530650234070efd1986295e
       HADITH_BOOKS: '17'
@@ -216,7 +221,9 @@ jobs:
         run: |
           set -o pipefail
           set +e
-          flutter test --reporter expanded $TEST_PATHS 2>&1 | tee test-all.log
+          GOLDEN_FLAG=""
+          if [ "$UPDATE_GOLDENS" = "true" ]; then GOLDEN_FLAG="--update-goldens"; echo "regenerating goldens"; fi
+          flutter test --reporter expanded $GOLDEN_FLAG $TEST_PATHS 2>&1 | tee test-all.log
           RC=${PIPESTATUS[0]}
           exit "$RC"
           echo "--- last lines"
@@ -225,6 +232,17 @@ jobs:
           grep -E '\[E\]' test-all.log | head -30 || true
           echo "--- summary"
           grep -E "^[0-9]+:[0-9]+ \+[0-9]+" test-all.log | tail -1 || true
+
+      - name: Upload the regenerated images
+        if: always() && inputs.update_goldens == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: goldens-updated
+          path: |
+            src/test/**/*.png
+            src/test/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload logs
         if: always()
