@@ -406,6 +406,14 @@ jobs:
           grep -E '^HEADER ' /tmp/*.log 2>/dev/null || true
           ls -l build/proof/hadith_header_note.png || echo "no header render"
 
+      # لقطات التبويبات التسعة بالخطوط الجديدة (تاب واحد · ثيم فاتح).
+      - name: Render every tab with the new fonts
+        continue-on-error: true
+        working-directory: src
+        run: |
+          flutter test --reporter expanded test/tabs_font_shots_test.dart 2>&1 | tee /tmp/tabs.log | grep -E '^TAB ' || true
+          ls -l build/proof/tab_*.png || echo "no tab renders"
+
       # قايمة الروايات: ٨ روايات بنص + ١٢ معلَّمة «قريبًا»، وشيت «تغيير
       # الرواية» بيعرض اللي عندها نص بس.
       - name: Render the qiraat riwayah list (index + change-riwayah sheet)
