@@ -159,6 +159,14 @@ jobs:
           python3 -c "import fontTools" 2>/dev/null || python3 -m pip install --quiet fonttools
           python3 tool/verify_ayah_marks.py assets/fonts/KFGQPC_Hafs_V30.ttf
 
+      # فحص حزمة القصص التانية (السيرة والصحابة) بعد الطبقات — شرط نجاح.
+      - name: Check the second stories pack (stories_b)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -f assets/stories/stories_b.json || { echo "::error::assets/stories/stories_b.json مش موجود"; exit 1; }
+          python3 tools/check_stories_b.py .
+
       - name: Verify the kids-stories layer is the approved copy
         working-directory: src
         run: |
@@ -299,6 +307,14 @@ jobs:
           flutter test --reporter expanded --dart-define=QIBLA_SHOT=true test/qibla_screen_render_test.dart
           flutter test --reporter expanded test/qibla_screen_render_test.dart
           ls -l build/proof/r19_* || { echo "::error::مفيش رندر للقبلة في build/proof"; exit 1; }
+
+      # رندر شاشة رمضان الحقيقية (الآية ٢:١٨٥ + الأقسام العشرة) — دليل بصري، مش شرط نجاح.
+      - name: Render the real ramadan screen
+        continue-on-error: true
+        working-directory: src
+        run: |
+          flutter test --reporter expanded test/ramadan_screen_render_test.dart
+          ls -l build/proof/r20_* || echo "no r20 render"
 
       - name: Upload proof renders (only if a test wrote any)
         if: always()
