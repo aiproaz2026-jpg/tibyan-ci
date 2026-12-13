@@ -619,6 +619,46 @@ jobs:
           echo "constant asset paths checked: $(wc -l < /tmp/code-assets.txt) · missing: $missing"
           test "$missing" -eq 0
 
+      # الحكم على الأصول من جوه الـAPK مش من الشجرة: قايمة الأصول في pubspec
+      # ممكن تنقص مجلد (زي assets/stories-kids/01/ اللي كان ناقص)، والملف
+      # موجود في الشجرة والبوابة بتعدّه — لكن Flutter مابيحطش حاجة مش معلنة،
+      # فالمستخدم بيلاقي القسم ناقص. الخطوة دي بتقارن المعلن باللي دخل فعلًا.
+      - name: Every declared asset is actually inside the APK
+        working-directory: src
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          import io, os, re, sys, zipfile
+          apk_path = 'build/app/outputs/flutter-apk/app-arm64-v8a-release.apk'
+          txt = io.open('pubspec.yaml', encoding='utf-8').read()
+          declared = [re.sub(r'^\s*-\s*', '', l) for l in txt.splitlines()
+                      if re.match(r'^\s*-\s*assets/', l)]
+          dirs = [d for d in declared if d.endswith('/')]
+          files = [d for d in declared if not d.endswith('/')]
+          expected = set()
+          for d in dirs:
+              for root, _, fs in os.walk(d):
+                  for f in fs:
+                      expected.add(os.path.join(root, f))
+          for f in files:
+              expected.add(f)
+          apk = set()
+          with zipfile.ZipFile(apk_path) as z:
+              for n in z.namelist():
+                  if n.startswith('assets/flutter_assets/'):
+                      apk.add(n[len('assets/flutter_assets/'):])
+          missing = sorted(e for e in expected if e not in apk)
+          print('declared entries: %d (%d dirs, %d files)' % (len(declared), len(dirs), len(files)))
+          print('expected asset files: %d' % len(expected))
+          print('asset files inside the APK: %d' % len(apk))
+          if missing:
+              print('::error::%d declared asset files are NOT inside the APK' % len(missing))
+              for m in missing[:40]:
+                  print('  missing: ' + m)
+              sys.exit(1)
+          print('every declared asset is inside the APK')
+          PYCODE
+
       - name: Emit a per-APK asset inventory and hadith hashes
         working-directory: src
         run: |
