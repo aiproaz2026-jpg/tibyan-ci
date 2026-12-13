@@ -345,6 +345,44 @@ jobs:
           # ننسخه لـbuild/proof عشان يدخل في artifact الـproof-renders مع باقي الصور.
           mkdir -p build/proof && cp build/renders/voice_mic_states.png build/proof/r22_voice_mic_states.png
 
+      # فحص التستات اللي بتتأكد من لون أو golden — مش شرط نجاح، المطلوب أسماء
+      # اللي بيفشل بعد باتش التباين، مش إصلاحه.
+      - name: Probe which tests assert colours or goldens (report only)
+        continue-on-error: true
+        working-directory: src
+        run: |
+          set +e
+          for f in test/theme_palette_test.dart \
+                   test/reading_toggle_contrast_test.dart \
+                   test/zz_probe_theme_test.dart \
+                   test/zz_probe_theme_audit_test.dart \
+                   test/section_cover_test.dart \
+                   test/tibyan_two_screens_test.dart \
+                   test/home_theme_test.dart \
+                   test/mushaf_audio_shot_test.dart \
+                   test/home_render_test.dart \
+                   test/home_shot_test.dart \
+                   test/goldens_test.dart; do
+            test -f "$f" || { echo "PROBE missing $f"; continue; }
+            flutter test --reporter compact "$f" > "/tmp/probe_$(basename "$f").log" 2>&1
+            RC=$?
+            FAILED=$(grep -E '^[0-9]+:[0-9]+ \+[0-9]+ -[0-9]+' "/tmp/probe_$(basename "$f").log" | tail -1)
+            NAMES=$(grep -oE '\-[0-9]+: .*\[E\]' "/tmp/probe_$(basename "$f").log" | head -20 | tr '\n' '|')
+            echo "PROBE rc=$RC $f :: ${FAILED:-no-summary} :: ${NAMES:-none}"
+            grep -E 'Expected:|Actual:|Golden' "/tmp/probe_$(basename "$f").log" | head -6
+          done
+          echo "PROBE done"
+
+      # رندر الرئيسية في الثيمات الخمسة + طبع مستطيلات كل أيقونة وكل نص،
+      # عشان التباين يتقاس من بكسل الرندر مش من أزواج البالِت.
+      - name: Render the home screen in all five palettes (r23)
+        continue-on-error: true
+        working-directory: src
+        run: |
+          flutter test --reporter expanded test/theme_contrast_render_test.dart 2>&1 | tee /tmp/r23.log
+          ls -l build/proof/r23_* || echo "no r23 render"
+          grep -E '^(R23|E )' /tmp/r23.log | head -200
+
       - name: Upload proof renders (only if a test wrote any)
         if: always()
         uses: actions/upload-artifact@v4
