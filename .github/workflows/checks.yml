@@ -277,6 +277,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # الشاشة الحقيقية للقبلة: مرة بوضع اللقطة (عقرب + كعبة + سطر اللفّ)، ومرة
+      # من غير الفلاج (حالة «مفيش موقع» الحقيقية). الصور بتروح proof-renders.
+      - name: Render the real qibla screen (shot mode + no-location)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          flutter test --reporter expanded --dart-define=QIBLA_SHOT=true test/qibla_screen_render_test.dart
+          flutter test --reporter expanded test/qibla_screen_render_test.dart
+          ls -l build/proof/r19_* || { echo "::error::مفيش رندر للقبلة في build/proof"; exit 1; }
+
       - name: Upload proof renders (only if a test wrote any)
         if: always()
         uses: actions/upload-artifact@v4
