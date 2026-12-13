@@ -391,6 +391,15 @@ jobs:
           flutter test --reporter expanded test/numbers_hafs_render_test.dart 2>&1 | tail -20
           ls -l build/proof/r24_* || echo "no r24 render"
 
+      # إثبات إن القصة ما بتتعرضش مرتين: بداية ونهاية ٣ قصص (أنبياء · تابعون · سنة).
+      - name: Render three story details (top + bottom) — no duplicate text
+        continue-on-error: true
+        working-directory: src
+        run: |
+          flutter test --reporter expanded test/story_detail_no_duplicate_test.dart 2>&1 | tee /tmp/r25.log
+          grep -E '^STORY ' /tmp/r25.log || true
+          ls -l build/proof/r25_* || echo "no r25 render"
+
       - name: Upload proof renders (only if a test wrote any)
         if: always()
         uses: actions/upload-artifact@v4
