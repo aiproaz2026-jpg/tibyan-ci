@@ -287,6 +287,20 @@ jobs:
           tail -2 analyze.log || true
           test "$(grep -c 'error •' analyze.log || true)" -eq 0 || { echo "::error::analyze reported errors"; exit 1; }
 
+      - name: حارس الألوان الثابتة (تقرير فقط — مش بيفشل البناء بعد)
+        if: always()
+        continue-on-error: true
+        working-directory: src
+        run: |
+          set -o pipefail
+          # بيمسك أي Color(0x...) أو ثابت kNibras* خام في شاشة بره الاستثناءات
+          # المبرَّرة في tool/check_hardcoded_colors.dart.
+          # لسه تقرير مش بوابة: فيه ~135 موضع محتاج تحويل لتوكنات الثيم.
+          test -f tool/check_hardcoded_colors.dart || { echo "::warning::الحارس مش موجود في الشجرة"; exit 0; }
+          dart tool/check_hardcoded_colors.dart 2>&1 | tee colors.log || true
+          echo "--- عدد المواضع:"
+          grep -c '→' colors.log || true
+
       - name: gate test suite (14 files)
         working-directory: src
         run: |
