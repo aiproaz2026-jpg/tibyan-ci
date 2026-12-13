@@ -342,6 +342,8 @@ jobs:
           flutter test test/voice_search_render_test.dart
           test -s build/renders/voice_mic_states.png || { echo "::error::build/renders/voice_mic_states.png مش موجود أو فاضي"; exit 1; }
           ls -l build/renders/voice_mic_states.png
+          # ننسخه لـbuild/proof عشان يدخل في artifact الـproof-renders مع باقي الصور.
+          mkdir -p build/proof && cp build/renders/voice_mic_states.png build/proof/r22_voice_mic_states.png
 
       - name: Upload proof renders (only if a test wrote any)
         if: always()
