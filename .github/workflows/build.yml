@@ -34,7 +34,7 @@ on:
       hadith_files:
         description: 'Expected number of file entries in the pack manifest (grows with the pack)'
         required: false
-        default: '55'
+        default: '56'
       source_ref:
         description: 'Commit SHA or branch in the private repo to build (default: main). Pin the exact commit for a delivery build.'
         required: false
