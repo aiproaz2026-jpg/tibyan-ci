@@ -406,6 +406,15 @@ jobs:
           grep -E '^HEADER ' /tmp/*.log 2>/dev/null || true
           ls -l build/proof/hadith_header_note.png || echo "no header render"
 
+      # مواضع اختلاف القراءات على صفحة المصحف: ٢١ و٥٣٥ قبل/بعد + ٤ ثيمات.
+      - name: Render the qiraat marks on pages 21 and 535 (r27)
+        continue-on-error: true
+        working-directory: src
+        run: |
+          flutter test --reporter expanded test/qiraat_marks_render_test.dart 2>&1 | tee /tmp/r27.log | tail -30
+          grep -E '^MARKS ' /tmp/r27.log || true
+          ls -l build/proof/r27_*.png || echo "no r27 render"
+
       # لقطات التبويبات التسعة بالخطوط الجديدة (تاب واحد · ثيم فاتح).
       - name: Render every tab with the new fonts
         continue-on-error: true
