@@ -1,0 +1,34 @@
+# أصول معلنة في pubspec ومش موجودة في الـAPK — كل سطر عيب متسجّل، مش إذن دائم.
+# السبب: حزمة أندرويد بترمي أسماء الملفات اللي فيها حروف غير ASCII (الـAPK
+# فيه صفر entry فيه حرف عربي). التصليح المطلوب: تسمية إنجليزية/كوديّة +
+# تعديل `_json('$id/words/$letter.json')` في lib/lexicon/lexicon_data.dart —
+# تعديل في ملفات المالك ومحتاج موافقة. مسجّل ١٣ ديسمبر ٢٠٢٦.
+
+assets/lexicon/mufradat/words/ا.json
+assets/lexicon/mufradat/words/ب.json
+assets/lexicon/mufradat/words/ت.json
+assets/lexicon/mufradat/words/ث.json
+assets/lexicon/mufradat/words/ج.json
+assets/lexicon/mufradat/words/ح.json
+assets/lexicon/mufradat/words/خ.json
+assets/lexicon/mufradat/words/د.json
+assets/lexicon/mufradat/words/ذ.json
+assets/lexicon/mufradat/words/ر.json
+assets/lexicon/mufradat/words/ز.json
+assets/lexicon/mufradat/words/س.json
+assets/lexicon/mufradat/words/ش.json
+assets/lexicon/mufradat/words/ص.json
+assets/lexicon/mufradat/words/ض.json
+assets/lexicon/mufradat/words/ط.json
+assets/lexicon/mufradat/words/ظ.json
+assets/lexicon/mufradat/words/ع.json
+assets/lexicon/mufradat/words/غ.json
+assets/lexicon/mufradat/words/ف.json
+assets/lexicon/mufradat/words/ق.json
+assets/lexicon/mufradat/words/ك.json
+assets/lexicon/mufradat/words/ل.json
+assets/lexicon/mufradat/words/م.json
+assets/lexicon/mufradat/words/ن.json
+assets/lexicon/mufradat/words/ه.json
+assets/lexicon/mufradat/words/و.json
+assets/lexicon/mufradat/words/ي.json

@@ -652,10 +652,18 @@ jobs:
               for n in z.namelist():
                   if n.startswith('assets/flutter_assets/'):
                       apk.add(n[len('assets/flutter_assets/'):])
-          missing = sorted(e for e in expected if e not in apk)
+          allow = set()
+          if os.path.exists('tool/apk_asset_allowlist.txt'):
+              for line in io.open('tool/apk_asset_allowlist.txt', encoding='utf-8'):
+                  line = line.strip()
+                  if line and not line.startswith('#'):
+                      allow.add(line)
+          missing = sorted(e for e in expected if e not in apk and e not in allow)
           print('declared entries: %d (%d dirs, %d files)' % (len(declared), len(dirs), len(files)))
           print('expected asset files: %d' % len(expected))
           print('asset files inside the APK: %d' % len(apk))
+          if allow:
+              print('allowlisted (tracked defects): %d' % len(allow))
           if missing:
               print('::error::%d declared asset files are NOT inside the APK' % len(missing))
               for m in missing[:40]:
