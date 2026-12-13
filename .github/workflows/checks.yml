@@ -383,6 +383,15 @@ jobs:
           ls -l build/proof/r23_* || echo "no r23 render"
           grep -E '^(R23|E )' /tmp/r23.log | head -200
 
+      # سطر مصدر النص والترقيم تحت اسم الكتاب في هيدر عارض الحديث.
+      - name: Render the hadith book header note
+        continue-on-error: true
+        working-directory: src
+        run: |
+          flutter test --reporter expanded test/hadith_header_note_test.dart 2>&1 | tail -25
+          grep -E '^HEADER ' /tmp/*.log 2>/dev/null || true
+          ls -l build/proof/hadith_header_note.png || echo "no header render"
+
       # موك محرر نص البطاقة (٣ صور) — للموافقة قبل أي تنفيذ.
       - name: Render the share-card text editor mock (3 shots)
         continue-on-error: true
