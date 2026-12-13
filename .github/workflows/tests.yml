@@ -96,6 +96,13 @@ jobs:
 
         '
       timeout-minutes: 10
+    - name: analyze
+      timeout-minutes: 20
+      working-directory: src
+      run: |
+        set -o pipefail
+        flutter analyze 2>&1 | tee analyze.log
+        exit ${PIPESTATUS[0]}
     - name: حارس الألوان الثابتة (بوابة)
       if: always()
       working-directory: src
