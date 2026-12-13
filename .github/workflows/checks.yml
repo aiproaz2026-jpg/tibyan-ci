@@ -383,6 +383,14 @@ jobs:
           ls -l build/proof/r23_* || echo "no r23 render"
           grep -E '^(R23|E )' /tmp/r23.log | head -200
 
+      # موك محرر نص البطاقة (٣ صور) — للموافقة قبل أي تنفيذ.
+      - name: Render the share-card text editor mock (3 shots)
+        continue-on-error: true
+        working-directory: src
+        run: |
+          flutter test --reporter expanded test/editor_mock_shots_test.dart 2>&1 | tail -20
+          ls -l build/proof/mock_*.png || echo "no editor mock render"
+
       # إثبات قراءة أرقام حفص على **شاشات حقيقية** (صفحة مصحف · مسبحة ·
       # كارت صلاة) + قص ٤× بأقرب جار لكل رقم، والمقاسات مطبوعة في اللوج.
       - name: Render the small Hafs numbers proof on real screens (r24)
