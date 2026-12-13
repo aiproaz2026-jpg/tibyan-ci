@@ -383,12 +383,14 @@ jobs:
           ls -l build/proof/r23_* || echo "no r23 render"
           grep -E '^(R23|E )' /tmp/r23.log | head -200
 
-      # إثبات قراءة أرقام حفص الصغيرة (عداد · آية/صفحة · وقت صلاة) في صورة واحدة.
-      - name: Render the small Hafs numbers proof (r24)
+      # إثبات قراءة أرقام حفص على **شاشات حقيقية** (صفحة مصحف · مسبحة ·
+      # كارت صلاة) + قص ٤× بأقرب جار لكل رقم، والمقاسات مطبوعة في اللوج.
+      - name: Render the small Hafs numbers proof on real screens (r24)
         continue-on-error: true
         working-directory: src
         run: |
-          flutter test --reporter expanded test/numbers_hafs_render_test.dart 2>&1 | tail -20
+          flutter test --reporter expanded test/numbers_real_screens_test.dart 2>&1 | tee /tmp/r24.log | tail -30
+          grep -E '^R24 ' /tmp/r24.log | head -80 || true
           ls -l build/proof/r24_* || echo "no r24 render"
 
       # إثبات إن القصة ما بتتعرضش مرتين: بداية ونهاية ٣ قصص (أنبياء · تابعون · سنة).
