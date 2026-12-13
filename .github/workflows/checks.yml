@@ -312,6 +312,7 @@ jobs:
       # الشاشة الحقيقية للقبلة: مرة بوضع اللقطة (عقرب + كعبة + سطر اللفّ)، ومرة
       # من غير الفلاج (حالة «مفيش موقع» الحقيقية). الصور بتروح proof-renders.
       - name: Render the real qibla screen (shot mode + no-location)
+        if: always()
         working-directory: src
         run: |
           set -euo pipefail
@@ -321,6 +322,7 @@ jobs:
 
       # رندر شاشة رمضان الحقيقية (الآية ٢:١٨٥ + الأقسام العشرة) — دليل بصري، مش شرط نجاح.
       - name: Render the real ramadan screen
+        if: always()
         continue-on-error: true
         working-directory: src
         run: |
@@ -329,6 +331,7 @@ jobs:
 
       # رندر شاشة القصص (قايمة الأقسام) — دليل بصري، مش شرط نجاح.
       - name: Render the real stories index screen
+        if: always()
         continue-on-error: true
         working-directory: src
         run: |
@@ -337,6 +340,7 @@ jobs:
 
       # رندر زرار البحث الصوتي (خامل + بيسمع، ٤ بالِتات) — والملف نفسه شرط نجاح.
       - name: Render the voice-search mic (idle + listening, 4 palettes)
+        if: always()
         working-directory: src
         run: |
           flutter test test/voice_search_render_test.dart
@@ -348,6 +352,7 @@ jobs:
       # فحص التستات اللي بتتأكد من لون أو golden — مش شرط نجاح، المطلوب أسماء
       # اللي بيفشل بعد باتش التباين، مش إصلاحه.
       - name: Probe which tests assert colours or goldens (report only)
+        if: always()
         continue-on-error: true
         working-directory: src
         run: |
@@ -376,6 +381,7 @@ jobs:
       # رندر الرئيسية في الثيمات الخمسة + طبع مستطيلات كل أيقونة وكل نص،
       # عشان التباين يتقاس من بكسل الرندر مش من أزواج البالِت.
       - name: Render the home screen in all five palettes (r23)
+        if: always()
         continue-on-error: true
         working-directory: src
         run: |
@@ -385,6 +391,7 @@ jobs:
 
       # سطر مصدر النص والترقيم تحت اسم الكتاب في هيدر عارض الحديث.
       - name: Render the hadith book header note
+        if: always()
         continue-on-error: true
         working-directory: src
         run: |
@@ -394,6 +401,7 @@ jobs:
 
       # موك محرر نص البطاقة (٣ صور) — للموافقة قبل أي تنفيذ.
       - name: Render the share-card text editor mock (3 shots)
+        if: always()
         continue-on-error: true
         working-directory: src
         run: |
@@ -403,6 +411,7 @@ jobs:
       # إثبات قراءة أرقام حفص على **شاشات حقيقية** (صفحة مصحف · مسبحة ·
       # كارت صلاة) + قص ٤× بأقرب جار لكل رقم، والمقاسات مطبوعة في اللوج.
       - name: Render the small Hafs numbers proof on real screens (r24)
+        if: always()
         continue-on-error: true
         working-directory: src
         run: |
@@ -412,6 +421,7 @@ jobs:
 
       # إثبات إن القصة ما بتتعرضش مرتين: بداية ونهاية ٣ قصص (أنبياء · تابعون · سنة).
       - name: Render three story details (top + bottom) — no duplicate text
+        if: always()
         continue-on-error: true
         working-directory: src
         run: |
