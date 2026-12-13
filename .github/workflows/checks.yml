@@ -243,6 +243,7 @@ jobs:
           path: |
             src/test/**/*.png
             src/test/*.png
+            src/packages/**/test/goldens/*.png
           if-no-files-found: warn
           retention-days: 14
 
