@@ -185,6 +185,11 @@ jobs:
         run: |
           python3 tools/verify_story_sources.py .
 
+      - name: بوابة نص الأذكار والأدعية (تطويل U+0640 أو مسافتين = فشل)
+        working-directory: src
+        run: |
+          python3 tools/check_adhkar_text.py
+
       - name: Verify the kids-stories layer is the approved copy
         working-directory: src
         run: |
