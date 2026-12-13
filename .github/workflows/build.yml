@@ -156,7 +156,9 @@ jobs:
           test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
           SZ=$(stat -c%s assets/ramadan/ramadan_content.json)
           echo "assets/ramadan/ramadan_content.json: $SZ bytes"
-          test "$SZ" -eq 26842 || { echo "::error::ramadan_content.json is $SZ bytes, expected 26842"; exit 1; }
+          test "$SZ" -eq 61802 || { echo "::error::ramadan_content.json is $SZ bytes, expected 61802"; exit 1; }
+          python3 -c "import json;d=json.load(open('assets/ramadan/ramadan_content.json',encoding='utf-8'));n=sum(len(s.get('items') or s.get('entries') or []) for s in d['sections']);print('ramadan: sections=%d items=%d' % (len(d['sections']),n));raise SystemExit(0 if n==88 else 1)"
+
 
       # علامات الشجرة المندمجة: الاسم «تبيان»، كارت المظهر، تصليح القبلة، بند
       # «المصحف النقي» موجود، ومفيش «نبراس» في أي نص ظاهر، والصوت بيرجّع فشل.
