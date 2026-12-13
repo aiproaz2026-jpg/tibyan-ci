@@ -1,8 +1,6 @@
 name: Checks only (analyze + full test suite, no APK)
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       ref:
