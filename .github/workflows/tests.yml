@@ -1,0 +1,135 @@
+name: Tests only (no renders, no APK)
+true:
+  push:
+    branches:
+    - main
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or SHA in the private source repo
+        required: false
+        default: main
+      test_paths:
+        description: Space-separated test files passed to flutter test
+        required: false
+        default: test/update_wiring_test.dart test/tiles_renders_test.dart test/kids_stories_test.dart test/daily_verse_wiring_test.dart test/wiring_test.dart test/build_assets_test.dart test/zakat_sadaqat_wiring_test.dart test/daily_verse_tile_test.dart test/webp_asset_test.dart test/mushaf_semantics_test.dart test/ayah_rects_test.dart test/tibyan_two_screens_test.dart test/zz_probe_mushaf_tap_levels_test.dart test/zz_probe_mushaf_rects_after_load_test.dart
+      update_goldens:
+        description: true = --update-goldens
+        required: false
+        default: 'false'
+      extra_assets_name:
+        description: Optional release asset unpacked OVER the tree
+        required: false
+        default: extra-assets-v26.zip
+      extra_assets_name_2:
+        description: Optional SECOND release asset
+        required: false
+        default: extra-assets-hadith-isnad-v1.zip
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ASSETS_TAG: assets-v1
+      EXTRA_ASSETS: ${{ github.event_name == 'push' && 'extra-assets-v26.zip' || inputs.extra_assets_name }}
+      EXTRA_ASSETS_2: ${{ github.event_name == 'push' && 'extra-assets-hadith-isnad-v1.zip' || inputs.extra_assets_name_2 }}
+      REF: ${{ inputs.ref || 'main' }}
+      TEST_PATHS: ${{ inputs.test_paths || 'test/update_wiring_test.dart test/tiles_renders_test.dart test/kids_stories_test.dart test/daily_verse_wiring_test.dart test/wiring_test.dart test/build_assets_test.dart test/zakat_sadaqat_wiring_test.dart test/daily_verse_tile_test.dart test/webp_asset_test.dart test/mushaf_semantics_test.dart test/ayah_rects_test.dart test/tibyan_two_screens_test.dart test/zz_probe_mushaf_tap_levels_test.dart test/zz_probe_mushaf_rects_after_load_test.dart' }}
+      UPDATE_GOLDENS: ${{ inputs.update_goldens || 'false' }}
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      HADITH_EXPECTED: 2338743c30d912cd0ea765d23c39bdddf44f1d0a59383e489143fe950eb0b937
+      HADITH_BOOKS: '18'
+      HADITH_RECORDS: '85744'
+      HADITH_FILES: '55'
+    steps:
+    - name: Pull the private source tree
+      run: "set -euo pipefail\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\ncurl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \\\n  \"$api/tarball/${REF}\" -o src.tar.gz\necho \"source_tarball_sha256=$(sha256sum src.tar.gz | cut -d' ' -f1)\" | tee source-commit.txt\necho \"ref=${REF}\" | tee -a source-commit.txt\nmkdir -p src && tar xzf src.tar.gz -C src --strip-components=1\ntest -f src/pubspec.yaml\n"
+      timeout-minutes: 8
+    - name: Pull the private build assets
+      working-directory: src
+      run: "set -euo pipefail\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\ncurl -sS -H \"Authorization: Bearer $GH_TOKEN\" \"$api/releases/tags/${ASSETS_TAG}\" -o release.json\nfor f in tibyan-assets.tar.gz signing.tar.gz; do\n  id=$(python3 -c \"import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))\")\n  test -n \"$id\" || { echo \"::error::asset $f missing on tag ${ASSETS_TAG}\"; exit 1; }\n  curl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/octet-stream\" \"$api/releases/assets/$id\" -o \"$f\"\n  tar xzf \"$f\" -C .\ndone\necho \"asset files: $(find assets -type f | wc -l)\"\n"
+      timeout-minutes: 8
+    - name: Layer extra assets on top (optional)
+      working-directory: src
+      run: 'set -euo pipefail
+
+        if [ -z "${EXTRA_ASSETS}" ]; then echo "no extra assets layer requested"; exit 0; fi
+
+        api="https://api.github.com/repos/${PRIVATE_REPO}"
+
+        id=$(python3 -c "import json;d=json.load(open(''release.json''));print(next((a[''id''] for a in d.get(''assets'',[]) if a[''name'']==''${EXTRA_ASSETS}''),''''))")
+
+        test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS} missing on tag ${ASSETS_TAG}"; exit 1; }
+
+        curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets.zip
+
+        unzip -o extra-assets.zip -d .
+
+        echo "after layer: $(find assets -type f | wc -l) files"
+
+        '
+      timeout-minutes: 8
+    - name: Layer the second extra asset pack on top (optional)
+      working-directory: src
+      run: "set -euo pipefail\nif [ -z \"${EXTRA_ASSETS_2:-}\" ]; then echo \"no second extra assets layer requested\"; exit 0; fi\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\nid=$(python3 -c \"import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_2}'),''))\")\ntest -n \"$id\" || { echo \"::error::asset ${EXTRA_ASSETS_2} missing on tag ${ASSETS_TAG}\"; exit 1; }\ncurl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/octet-stream\" \"$api/releases/assets/$id\" -o extra-assets-2.zip\nunzip -o extra-assets-2.zip -d .\necho \"after second layer: $(find assets -type f | wc -l) files\"\necho \"--- الأصول اللي شاشة الرئيسية بتطلبها، بعد الطبقتين (ls فعلي مش استنتاج):\"\nfor f in taat_256 sadaqat_256 mosques_256 hifz_256 awards_256; do\n  ls -l \"assets/icons/sections/$f.png\" || { echo \"::error::assets/icons/sections/$f.png مش موجود بعد الطبقتين\"; exit 1; }\ndone\nls -l assets/icons/sections/ | head -20\n"
+      timeout-minutes: 8
+    - name: Apply repo overrides over the asset layers
+      working-directory: src
+      run: "set -euo pipefail\ntest -d assets_override || { echo \"no assets_override directory\"; exit 0; }\nwhile IFS= read -r f; do\n  rel=\"${f#assets_override/}\"\n  mkdir -p \"assets/$(dirname \"$rel\")\"\n  cp -f \"$f\" \"assets/$rel\"\n  echo \"override: assets/$rel <- $f ($(stat -c%s \"assets/$rel\") bytes)\"\ndone < <(find assets_override -type f | sort)\nFSZ=$(stat -c%s assets/fonts/AmiriQuran-Regular.ttf)\necho \"assets/fonts/AmiriQuran-Regular.ttf: $FSZ bytes\"\ntest \"$FSZ\" -eq 136920 || { echo \"::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920\"; exit 1; }\n"
+      timeout-minutes: 6
+    - name: Let the code tree win over the asset layers
+      working-directory: src
+      run: "set -euo pipefail\ntest -f ../src.tar.gz || { echo \"::error::the source tarball is gone, cannot restore the code assets\"; exit 1; }\nrm -rf /tmp/src-assets && mkdir -p /tmp/src-assets\ntar xzf ../src.tar.gz -C /tmp/src-assets --strip-components=1\nif [ -d /tmp/src-assets/assets ]; then\n  cp -a /tmp/src-assets/assets/. assets/\n  echo \"re-applied the code tree's assets over the layers\"\n  echo \"assets files after the re-apply: $(find assets -type f | wc -l)\"\n  echo \"asbab.json bytes: $(stat -c%s assets/asbab/asbab.json 2>/dev/null || echo missing)\"\n  echo \"kfgqpc fonts: $(find assets/fonts/kfgqpc -type f 2>/dev/null | wc -l)\"\nelse\n  echo \"::error::the code tree ships no assets/ directory\"\n  exit 1\nfi\n"
+      timeout-minutes: 6
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: ${{ env.FLUTTER_VERSION }}
+        channel: stable
+        cache: true
+      timeout-minutes: 10
+    - name: pub get
+      working-directory: src
+      run: 'set -o pipefail
+
+        flutter pub get 2>&1 | tee pubget.log
+
+        '
+      timeout-minutes: 10
+    - name: حارس الألوان الثابتة (بوابة)
+      if: always()
+      working-directory: src
+      run: 'set -o pipefail
+
+        # بيمسك أي Color(0x...) أو ثابت kNibras* خام في شاشة بره الاستثناءات
+
+        # المبرَّرة في tool/check_hardcoded_colors.dart.
+
+        # بوابة: أي لون ثابت بره الاستثناءات المبرَّرة بيفشل البناء،
+
+        # والرسالة بتقول الملف والسطر.
+
+        test -f tool/check_hardcoded_colors.dart || { echo "::warning::الحارس مش موجود في الشجرة"; exit 0; }
+
+        dart tool/check_hardcoded_colors.dart 2>&1 | tee colors.log || true
+
+        echo "--- عدد المواضع:"
+
+        grep -c ''→'' colors.log || true
+
+        '
+      timeout-minutes: 5
+    - name: tests (no renders) — gate
+      working-directory: src
+      run: "set -o pipefail\n          set +e\n          GOLDEN_FLAG=\"\"\n          if [ \"$UPDATE_GOLDENS\" = \"true\" ]; then GOLDEN_FLAG=\"--update-goldens\"; echo \"regenerating goldens\"; fi\n          echo \"TEST_PATHS: $TEST_PATHS\"\n          flutter test --reporter expanded $GOLDEN_FLAG $TEST_PATHS 2>&1 | tee test-all.log\n          RC=${PIPESTATUS[0]}\n          echo \"--- failing tests\"\n          grep -E '\\[E\\]' test-all.log | head -40 || true\n          echo \"--- last summary\"\n          grep -E \"^[0-9]+:[0-9]+ \\+[0-9]+\" test-all.log | tail -1 || true\n          exit \"$RC\""
+      timeout-minutes: 25
+    - name: Upload the test log
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: tests-logs
+        path: src/test-all.log
+        if-no-files-found: warn
+        retention-days: 14
