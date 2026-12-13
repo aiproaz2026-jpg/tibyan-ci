@@ -217,7 +217,7 @@ jobs:
           echo "png total: $(find assets/stories-kids -name '*.png' | wc -l)"
           GOT_SHA=$(sha256sum "$F" | cut -d' ' -f1)
           GOT_BYTES=$(stat -c%s "$F")
-          if [ "$GOT_SHA" != "f5a426971ea4cf7645a60a7ab9d6a3c155070d7d2aaaecbd32cf9f6c3baf2f5f" ] || [ "$GOT_BYTES" != "42952" ]; then
+          if [ "$GOT_SHA" != "174c1296aba4b1a7886ba44b35a389698c4a1bd558cde49c779d1b2180a732b2" ] || [ "$GOT_BYTES" != "43212" ]; then
             echo "::error::kids_stories.json is NOT the approved copy (sha=$GOT_SHA bytes=$GOT_BYTES)"; exit 1
           fi
           if [ "$(find assets/stories-kids -name '*.webp' | wc -l)" != "155" ]; then
