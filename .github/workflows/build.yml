@@ -429,6 +429,7 @@ jobs:
       # بوابة التيستات: القايمة المحددة بس هي اللي بتوقف البناء.
       # بوابة مفاتيح المصادر — قبل أي بناء APK.
       - name: Verify every story source key resolves
+        working-directory: src
         run: |
           python3 tools/verify_story_sources.py .
 

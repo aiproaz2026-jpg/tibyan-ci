@@ -181,6 +181,7 @@ jobs:
       # بوابة مفاتيح المصادر: أي `source_keys` مش مسجّل في `sources` = فشل
       # قبل أي بناء، مش سطر ناقص في التطبيق.
       - name: Verify every story source key resolves
+        working-directory: src
         run: |
           python3 tools/verify_story_sources.py .
 
