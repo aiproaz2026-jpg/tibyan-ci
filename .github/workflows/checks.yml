@@ -138,6 +138,14 @@ jobs:
           fi
 
       # لازم نسخة kids_stories.json المعتمدة هي اللي تفوز بعد كل الطبقات.
+      # الأيقونات لازم تكون بخلفية شفافة فعلًا بعد كل الطبقات — التحقق من بايتات الألفا نفسها مش من اسم الملف.
+      - name: Verify the section icons really have an alpha channel
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -f tool/verify_icon_alpha.py || { echo "::error::tool/verify_icon_alpha.py مش موجود في الشجرة"; exit 1; }
+          python3 tool/verify_icon_alpha.py assets/icons/sections
+
       - name: Verify the kids-stories layer is the approved copy
         working-directory: src
         run: |
