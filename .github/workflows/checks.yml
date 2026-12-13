@@ -146,6 +146,16 @@ jobs:
           test -f tool/verify_icon_alpha.py || { echo "::error::tool/verify_icon_alpha.py مش موجود في الشجرة"; exit 1; }
           python3 tool/verify_icon_alpha.py assets/icons/sections
 
+      # علامات المصحف في خط الآيات نفسه: موجودة في الـcmap؟ وأبعاد جليفها؟
+      # علامة أبعادها أكبر من ٤٠٪ من upem في البعدين = دايرة «رمز مش مدعوم» ⇒ الرن يفشل.
+      - name: Verify the ayah marks in the mushaf font (cmap + glyph bounds)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -f assets/fonts/KFGQPC_Hafs_V30.ttf || { echo "::error::assets/fonts/KFGQPC_Hafs_V30.ttf مش موجود بعد الطبقات"; exit 1; }
+          python3 -c "import fontTools" 2>/dev/null || python3 -m pip install --quiet fonttools
+          python3 tool/verify_ayah_marks.py assets/fonts/KFGQPC_Hafs_V30.ttf
+
       - name: Verify the kids-stories layer is the approved copy
         working-directory: src
         run: |
