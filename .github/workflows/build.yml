@@ -14,7 +14,7 @@ on:
       extra_assets_name:
         description: 'Optional release asset (zip) unpacked OVER the tree after tibyan-assets.tar.gz'
         required: false
-        default: 'extra-assets-v19.zip'
+        default: 'extra-assets-hadith-isnad-v1.zip'
       target_platform:
         description: 'value passed to flutter build --target-platform'
         required: false
@@ -22,15 +22,15 @@ on:
       hadith_expected:
         description: 'Expected composite fingerprint of the hadith books (changes with each pack version)'
         required: false
-        default: '8e6c35882ac54a2ad06bee193c494696a61abcd6c530650234070efd1986295e'
+        default: 'cc2b2dfe30bdafda0a6dbdf9a29e047bcaafc1ce0fb0bdcdebf49e8f4c40f7ec'
       hadith_books:
         description: 'Expected number of works in the hadith pack'
         required: false
-        default: '17'
+        default: '18'
       hadith_records:
         description: 'Expected number of hadith records in the pack'
         required: false
-        default: '83258'
+        default: '85744'
       hadith_files:
         description: 'Expected number of file entries in the pack manifest (grows with the pack)'
         required: false
@@ -62,11 +62,11 @@ jobs:
     env:
       SOURCE_REF: ${{ inputs.source_ref || 'main' }}
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
-      EXTRA_ASSETS: ${{ inputs.extra_assets_name || 'extra-assets-v19.zip' }}
+      EXTRA_ASSETS: ${{ inputs.extra_assets_name || 'extra-assets-hadith-isnad-v1.zip' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
-      HADITH_EXPECTED: ${{ inputs.hadith_expected || '8e6c35882ac54a2ad06bee193c494696a61abcd6c530650234070efd1986295e' }}
-      HADITH_BOOKS: ${{ inputs.hadith_books || '17' }}
-      HADITH_RECORDS: ${{ inputs.hadith_records || '83258' }}
+      HADITH_EXPECTED: ${{ inputs.hadith_expected || 'cc2b2dfe30bdafda0a6dbdf9a29e047bcaafc1ce0fb0bdcdebf49e8f4c40f7ec' }}
+      HADITH_BOOKS: ${{ inputs.hadith_books || '18' }}
+      HADITH_RECORDS: ${{ inputs.hadith_records || '85744' }}
       HADITH_FILES: ${{ inputs.hadith_files || '55' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
