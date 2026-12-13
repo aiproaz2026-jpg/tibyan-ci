@@ -123,6 +123,15 @@ jobs:
       working-directory: src
       run: "set -o pipefail\n          set +e\n          GOLDEN_FLAG=\"\"\n          if [ \"$UPDATE_GOLDENS\" = \"true\" ]; then GOLDEN_FLAG=\"--update-goldens\"; echo \"regenerating goldens\"; fi\n          echo \"TEST_PATHS: $TEST_PATHS\"\n          flutter test --reporter expanded $GOLDEN_FLAG $TEST_PATHS 2>&1 | tee test-all.log\n          RC=${PIPESTATUS[0]}\n          echo \"--- failing tests\"\n          grep -E '\\[E\\]' test-all.log | head -40 || true\n          echo \"--- last summary\"\n          grep -E \"^[0-9]+:[0-9]+ \\+[0-9]+\" test-all.log | tail -1 || true\n          exit \"$RC\""
       timeout-minutes: 25
+    - name: Upload the proof renders (from the contrast tests)
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: proof-renders
+        path: src/build/proof/**
+        if-no-files-found: ignore
+        retention-days: 14
     - name: Upload the test log
       if: always()
       timeout-minutes: 3
