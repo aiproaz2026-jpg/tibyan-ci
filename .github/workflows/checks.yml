@@ -45,7 +45,7 @@ jobs:
       TEST_PATHS: ${{ inputs.test_paths || 'test/update_wiring_test.dart test/tiles_renders_test.dart test/kids_stories_test.dart test/daily_verse_wiring_test.dart test/wiring_test.dart test/build_assets_test.dart test/zakat_sadaqat_wiring_test.dart test/daily_verse_tile_test.dart test/webp_asset_test.dart test/mushaf_semantics_test.dart test/ayah_rects_test.dart test/tibyan_two_screens_test.dart test/zz_probe_mushaf_tap_levels_test.dart test/zz_probe_mushaf_rects_after_load_test.dart' }}
       UPDATE_GOLDENS: ${{ inputs.update_goldens || 'false' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
-      HADITH_EXPECTED: cc2b2dfe30bdafda0a6dbdf9a29e047bcaafc1ce0fb0bdcdebf49e8f4c40f7ec
+      HADITH_EXPECTED: 2338743c30d912cd0ea765d23c39bdddf44f1d0a59383e489143fe950eb0b937
       HADITH_BOOKS: '18'
       HADITH_RECORDS: '85744'
       HADITH_FILES: '55'

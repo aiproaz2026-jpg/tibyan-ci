@@ -22,7 +22,7 @@ on:
       hadith_expected:
         description: 'Expected composite fingerprint of the hadith books (changes with each pack version)'
         required: false
-        default: 'cc2b2dfe30bdafda0a6dbdf9a29e047bcaafc1ce0fb0bdcdebf49e8f4c40f7ec'
+        default: '2338743c30d912cd0ea765d23c39bdddf44f1d0a59383e489143fe950eb0b937'
       hadith_books:
         description: 'Expected number of works in the hadith pack'
         required: false
@@ -64,7 +64,7 @@ jobs:
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
       EXTRA_ASSETS: ${{ inputs.extra_assets_name || 'extra-assets-hadith-isnad-v1.zip' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
-      HADITH_EXPECTED: ${{ inputs.hadith_expected || 'cc2b2dfe30bdafda0a6dbdf9a29e047bcaafc1ce0fb0bdcdebf49e8f4c40f7ec' }}
+      HADITH_EXPECTED: ${{ inputs.hadith_expected || '2338743c30d912cd0ea765d23c39bdddf44f1d0a59383e489143fe950eb0b937' }}
       HADITH_BOOKS: ${{ inputs.hadith_books || '18' }}
       HADITH_RECORDS: ${{ inputs.hadith_records || '85744' }}
       HADITH_FILES: ${{ inputs.hadith_files || '55' }}
