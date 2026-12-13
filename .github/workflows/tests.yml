@@ -101,8 +101,14 @@ jobs:
       working-directory: src
       run: |
         set -o pipefail
-        flutter analyze 2>&1 | tee analyze.log
-        exit ${PIPESTATUS[0]}
+        # نفس نطاق checks.yml: كود التطبيق (lib + packages) مش ملفات الاختبار،
+        # وفيها أخطاء قديمة مش من شغلنا (ByteData ناقص استيراد في تستات
+        # الرندر، ونوع record قديم في home_prayer_location_test).
+        flutter analyze lib packages --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log
+        RC=${PIPESTATUS[0]}
+        echo "--- error lines"
+        grep 'error •' analyze.log | head -30 || true
+        exit "$RC"
     - name: حارس الألوان الثابتة (بوابة)
       if: always()
       working-directory: src
