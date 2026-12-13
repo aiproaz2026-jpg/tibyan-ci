@@ -22,7 +22,7 @@ on:
       hadith_expected:
         description: 'Expected composite fingerprint of the hadith books (changes with each pack version)'
         required: false
-        default: '2338743c30d912cd0ea765d23c39bdddf44f1d0a59383e489143fe950eb0b937'
+        default: 'db2f3777a167b7e04c9d5f89262755e3fbb8f7374d5cb2ae23182d2e4a378a77'
       hadith_books:
         description: 'Expected number of works in the hadith pack'
         required: false
@@ -64,10 +64,10 @@ jobs:
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
       EXTRA_ASSETS: ${{ inputs.extra_assets_name || 'extra-assets-hadith-isnad-v1.zip' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
-      HADITH_EXPECTED: ${{ inputs.hadith_expected || '2338743c30d912cd0ea765d23c39bdddf44f1d0a59383e489143fe950eb0b937' }}
+      HADITH_EXPECTED: ${{ inputs.hadith_expected || 'db2f3777a167b7e04c9d5f89262755e3fbb8f7374d5cb2ae23182d2e4a378a77' }}
       HADITH_BOOKS: ${{ inputs.hadith_books || '18' }}
       HADITH_RECORDS: ${{ inputs.hadith_records || '85744' }}
-      HADITH_FILES: ${{ inputs.hadith_files || '55' }}
+      HADITH_FILES: ${{ inputs.hadith_files || '56' }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
       - name: Record the private source commit being built
