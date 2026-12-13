@@ -171,6 +171,13 @@ jobs:
           test -f assets/stories/stories_b.json || { echo "::error::assets/stories/stories_b.json مش موجود"; exit 1; }
           python3 tools/check_stories_b.py .
 
+      # بوابة الآيات: كل بلوك آية في الحزمة المدموجة لازم يطابق quran.json حرف بحرف (== خام).
+      - name: Verify every story ayah block equals quran.json byte for byte
+        working-directory: src
+        run: |
+          set -euo pipefail
+          python3 tools/check_story_verses.py .
+
       - name: Verify the kids-stories layer is the approved copy
         working-directory: src
         run: |
