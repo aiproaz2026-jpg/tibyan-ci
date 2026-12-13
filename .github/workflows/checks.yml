@@ -335,6 +335,14 @@ jobs:
           flutter test --reporter expanded test/stories_index_render_test.dart
           ls -l build/proof/r21_* || echo "no r21 render"
 
+      # رندر زرار البحث الصوتي (خامل + بيسمع، ٤ بالِتات) — والملف نفسه شرط نجاح.
+      - name: Render the voice-search mic (idle + listening, 4 palettes)
+        working-directory: src
+        run: |
+          flutter test test/voice_search_render_test.dart
+          test -s build/renders/voice_mic_states.png || { echo "::error::build/renders/voice_mic_states.png مش موجود أو فاضي"; exit 1; }
+          ls -l build/renders/voice_mic_states.png
+
       - name: Upload proof renders (only if a test wrote any)
         if: always()
         uses: actions/upload-artifact@v4
