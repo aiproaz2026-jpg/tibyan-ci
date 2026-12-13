@@ -98,6 +98,11 @@ jobs:
           curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-2.zip
           unzip -o extra-assets-2.zip -d .
           echo "after second layer: $(find assets -type f | wc -l) files"
+          echo "--- الأصول اللي شاشة الرئيسية بتطلبها، بعد الطبقتين (ls فعلي مش استنتاج):"
+          for f in taat_256 sadaqat_256 mosques_256 hifz_256 awards_256; do
+            ls -l "assets/icons/sections/$f.png" || { echo "::error::assets/icons/sections/$f.png مش موجود بعد الطبقتين"; exit 1; }
+          done
+          ls -l assets/icons/sections/ | head -20
 
       - name: Apply repo overrides over the asset layers
         working-directory: src
