@@ -637,9 +637,14 @@ jobs:
           files = [d for d in declared if not d.endswith('/')]
           expected = set()
           for d in dirs:
-              for root, _, fs in os.walk(d):
-                  for f in fs:
-                      expected.add(os.path.join(root, f))
+              # إعلان المجلد في pubspec **مش متكرر**: Flutter بيحط ملفات المجلد
+              # نفسه بس. أي مجلد فرعي لازم يتعلن لوحده — وده بالظبط اللي كان
+              # ناقص في assets/lexicon/mufradat/words/.
+              if not os.path.isdir(d):
+                  continue
+              for f in os.listdir(d):
+                  if os.path.isfile(os.path.join(d, f)):
+                      expected.add(os.path.join(d, f))
           for f in files:
               expected.add(f)
           apk = set()
