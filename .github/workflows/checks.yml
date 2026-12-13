@@ -406,6 +406,16 @@ jobs:
           grep -E '^HEADER ' /tmp/*.log 2>/dev/null || true
           ls -l build/proof/hadith_header_note.png || echo "no header render"
 
+      # قايمة الروايات: ٨ روايات بنص + ١٢ معلَّمة «قريبًا»، وشيت «تغيير
+      # الرواية» بيعرض اللي عندها نص بس.
+      - name: Render the qiraat riwayah list (index + change-riwayah sheet)
+        continue-on-error: true
+        working-directory: src
+        run: |
+          flutter test --reporter expanded test/qiraat_riwayah_list_test.dart 2>&1 | tee /tmp/qiraat.log | tail -20
+          grep -E '^QIRAAT ' /tmp/qiraat.log || true
+          ls -l build/proof/qiraat_*.png || echo "no qiraat render"
+
       # موك محرر نص البطاقة (٣ صور) — للموافقة قبل أي تنفيذ.
       - name: Render the share-card text editor mock (3 shots)
         if: always()
