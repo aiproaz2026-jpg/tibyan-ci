@@ -174,9 +174,12 @@ jobs:
         echo "--- الملفات المولّدة"
         ls -la test/goldens/*.png 2>/dev/null | wc -l || true
         exit 0
-    - name: visual (golden + render) — report only
+    - name: visual (golden + render) — بوابة إلزامية
+      # بقت إلزامية بعد ما عدّت **مرتين متتاليتين** على نفس الـbaselines
+      # (رن 49228027869 و49228316578، +10 في كل مرة) — الـbaselines مولّدة
+      # على نفس صورة الرنر (Flutter 3.50.3).
       if: always()
-      continue-on-error: true
+      continue-on-error: false
       working-directory: src
       timeout-minutes: 20
       run: |
