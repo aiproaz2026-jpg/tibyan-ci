@@ -174,6 +174,26 @@ jobs:
         echo "--- الملفات المولّدة"
         ls -la test/goldens/*.png 2>/dev/null | wc -l || true
         exit 0
+    - name: حكم البصري — الرن ما يبقاش «أخضر» وملف بصري فشل في التحميل
+      # الرن ده طلع `success` مرة وملف اللقطات **ما اتحمّلش أصلاً** (خطأ
+      # ترجمة)، لأن كل خطوة بتنتهي بـ`exit 0`. الخطوة دي بتمنع الأخضر الوهمي:
+      # أي `[E]` أو فشل تحميل في سجل الـbaselines أو البصري ⇒ الرن يفشل.
+      if: always()
+      timeout-minutes: 2
+      run: |
+        set +e
+        bad=0
+        for f in src/baselines.log src/visual.log; do
+          [ -f "$f" ] || continue
+          n=$(grep -cE '\[E\]|Failed to load|Compilation failed' "$f")
+          echo "$f: $n سطر فشل"
+          if [ "$n" -gt 0 ]; then bad=1; grep -nE '\[E\]|Failed to load|Compilation failed' "$f" | head -20; fi
+        done
+        if [ "$bad" -ne 0 ]; then
+          echo "::error::البصري فيه فشل حقيقي — الرن مش أخضر"
+          exit 1
+        fi
+        echo "البصري: مفيش فشل مسجّل"
     - name: visual (golden + render) — بوابة إلزامية
       # بقت إلزامية بعد ما عدّت **مرتين متتاليتين** على نفس الـbaselines
       # (رن 49228027869 و49228316578، +10 في كل مرة) — الـbaselines مولّدة
