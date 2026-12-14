@@ -228,8 +228,33 @@ jobs:
           test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
           SZ=$(stat -c%s assets/ramadan/ramadan_content.json)
           echo "assets/ramadan/ramadan_content.json: $SZ bytes"
-          test "$SZ" -eq 61802 || { echo "::error::ramadan_content.json is $SZ bytes, expected 61802"; exit 1; }
-          python3 -c "import json;d=json.load(open('assets/ramadan/ramadan_content.json',encoding='utf-8'));n=sum(len(s.get('items') or s.get('entries') or []) for s in d['sections']);print('ramadan: sections=%d items=%d' % (len(d['sections']),n));raise SystemExit(0 if n==88 else 1)"
+          test "$SZ" -eq 50126 || { echo "::error::ramadan_content.json is $SZ bytes, expected 50126"; exit 1; }
+          python3 - <<'PY'
+          import json, re, sys
+          d = json.load(open('assets/ramadan/ramadan_content.json', encoding='utf-8'))
+          secs = d['sections']
+          items = [it for s in secs for it in (s.get('items') or s.get('entries') or [])]
+          kinds = {}
+          for it in items:
+              kinds[it.get('kind')] = kinds.get(it.get('kind'), 0) + 1
+          print('RAMADAN items=%d size=%d sections=%d kinds=%s' % (len(items), 50126, len(secs), kinds))
+          bad = []
+          ISNAD = re.compile(r'(حدثنا|أخبرنا|أنبأنا|حدثني)')
+          for i, it in enumerate(items):
+              if not (it.get('number') or it.get('quran_key')):
+                  bad.append('item %d has no hadith number and no ayah key' % i)
+              if not (it.get('ref') or '').strip():
+                  bad.append('item %d has no source' % i)
+              if ISNAD.search(it.get('text') or ''):
+                  bad.append('item %d has an isnad inside the matn' % i)
+          if len(items) != 88:
+              bad.append('items %d != 88' % len(items))
+          if len(secs) != 10:
+              bad.append('sections %d != 10' % len(secs))
+          for b in bad[:10]:
+              print('::error::' + b)
+          sys.exit(1 if bad else 0)
+          PY
 
 
       # علامات الشجرة المندمجة: الاسم «تبيان»، كارت المظهر، تصليح القبلة، بند
