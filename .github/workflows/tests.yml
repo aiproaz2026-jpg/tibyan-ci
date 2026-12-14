@@ -133,7 +133,8 @@ jobs:
         '
       timeout-minutes: 5
     - name: tests (no renders) — gate
-      if: always()
+      needs: analyze
+      if: always() && needs.analyze.result == 'success'
       working-directory: src
       run: "set -o pipefail\n          set +e\n          GOLDEN_FLAG=\"\"\n          if [ \"$UPDATE_GOLDENS\" = \"true\" ]; then GOLDEN_FLAG=\"--update-goldens\"; echo \"regenerating goldens\"; fi\n          echo \"TEST_PATHS: $TEST_PATHS\"\n          flutter test --reporter expanded $GOLDEN_FLAG --exclude-tags golden,render,probe $TEST_PATHS 2>&1 | tee test-all.log\n          RC=${PIPESTATUS[0]}\n          echo \"--- failing tests\"\n          grep -E '\\[E\\]' test-all.log | head -40 || true\n          echo \"--- last summary\"\n          grep -E \"^[0-9]+:[0-9]+ \\+[0-9]+\" test-all.log | tail -1 || true\n          exit \"$RC\""
       timeout-minutes: 25
