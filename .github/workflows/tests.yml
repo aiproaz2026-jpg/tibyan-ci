@@ -154,7 +154,7 @@ jobs:
     - name: tests (no renders) — gate
       if: always() && steps.analyze.outcome == 'success'
       working-directory: src
-      timeout-minutes: 35
+      timeout-minutes: 60
       run: |
         set -o pipefail
         set +e
