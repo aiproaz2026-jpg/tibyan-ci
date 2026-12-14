@@ -305,6 +305,15 @@ jobs:
         path: src/test/goldens/**/*.png
         if-no-files-found: ignore
         retention-days: 14
+    - name: Upload goldens written next to the tests
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: goldens-test-root
+        path: src/test/*.png
+        if-no-files-found: ignore
+        retention-days: 14
     - name: Upload golden diffs (failures)
       if: always()
       timeout-minutes: 3
