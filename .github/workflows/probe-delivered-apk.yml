@@ -51,17 +51,23 @@ jobs:
           adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
           sleep 22
           adb exec-out screencap -p > shot-00-launch.png
-          # دخول كضيف ثم المصحف (نفس إحداثيات الـsmoke المعتمد)
-          adb shell input tap 270 846; sleep 10
+          # المصحف من الناف بار السفلي (الرئيسية · المصحف · القبلة · الإعدادات)
+          adb shell input tap 319 880; sleep 12
           adb exec-out screencap -p > shot-01-page.png
           # ضغطتين على آية في نص الصفحة = تحديد
-          adb shell input tap 270 500; sleep 1; adb shell input tap 270 500; sleep 3
+          adb shell input tap 270 480; sleep 1; adb shell input tap 270 480; sleep 4
           adb exec-out screencap -p > shot-02-selected.png
-          adb pull /sdcard/ui.xml ui.xml 2>/dev/null || true
+          # سحب على ٣ آيات (ضغطة طويلة + سحب) لصورة المستخدم
+          adb shell input swipe 270 420 270 640 900; sleep 3
+          adb exec-out screencap -p > shot-03-dragged.png
+          python3 -m pip install --quiet pillow || true
           python3 - <<'PY'
           from PIL import Image
           import collections, sys
           im = Image.open('shot-02-selected.png').convert('RGB')
+          im3 = Image.open('shot-03-dragged.png').convert('RGB')
+          c3 = collections.Counter(im3.getpixel((x,y)) for x in range(0,im3.size[0],4) for y in range(int(im3.size[1]*0.25), int(im3.size[1]*0.85), 4))
+          print('DRAG top:', c3.most_common(6))
           w,h = im.size
           print('SHOT size', w, h)
           c = collections.Counter(im.getpixel((x,y)) for x in range(0,w,4) for y in range(int(h*0.25), int(h*0.85), 4))
