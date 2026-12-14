@@ -1,0 +1,146 @@
+name: Chapter index smoke (emulator)
+
+# إثبات على الجهاز نفسه إن فهرس الأبواب شغال لكتاب طويل **مش من التسعة**،
+# وإن التنقل باب ← صفحة ← رجوع خطوة خطوة بيمشي، وإن كتاب من غير تقسيم
+# بيفتح من غير ما يقع.
+#
+# كل اللمسات بالنص مش بإحداثيات مخمّنة: بنعمل `uiautomator dump` وندوّر على
+# العنصر اللي نصه فيه الكلمة المطلوبة، ونضغط مركز حدوده.
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: 'رقم رن build.yml اللي فيه أثر nibras-release'
+        required: true
+      book_name:
+        description: 'اسم الكتاب الطويل (من برّه التسعة)'
+        required: false
+        default: 'بلوغ المرام'
+      flat_book_name:
+        description: 'اسم كتاب مالوش تقسيم'
+        required: false
+        default: 'الرسالة'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      API: https://api.github.com/repos/${{ github.repository }}
+    steps:
+      - name: Download the build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nibras-release
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: rel
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot the emulator
+        run: |
+          set -uo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "no" | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n smoke -k "system-images;android-33;google_apis;x86_64" --force > avd.log 2>&1 || true
+          nohup "$SDK/emulator/emulator" -avd smoke -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > emulator.log 2>&1 &
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done' || { echo "::error::the emulator never booted"; tail -60 emulator.log; exit 1; }
+          adb shell wm size 540x960 || true
+          adb shell wm density 240 || true
+
+      - name: Install the APK
+        run: |
+          set -euo pipefail
+          APK=rel/src/build/app/outputs/flutter-apk/app-x86_64-release.apk
+          test -f "$APK"
+          timeout 900 adb install -r -t --no-streaming "$APK"
+
+      - name: Chapter index — text-driven taps (no guessed coordinates)
+        run: |
+          set -uo pipefail
+          mkdir -p shots
+          PKG=$(adb shell pm list packages | grep -iE 'tibyan|nebras' | head -1 | cut -d: -f2 | tr -d '\r')
+          echo "package: $PKG"
+          ACT=$(adb shell cmd package resolve-activity --brief "$PKG" | tail -1 | tr -d '\r')
+          echo "activity: $ACT"
+          adb shell am start -W -n "$ACT" > start.log 2>&1 || { echo "::error::the app did not start"; exit 1; }
+          sleep 8
+
+          dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > ui.xml 2>/dev/null; }
+
+          # يضغط أول عنصر نصه فيه $1، وبيرجّع 1 لو مالقهوش.
+          tap_text() {
+            local needle="$1"; local i
+            for i in 1 2 3 4 5 6; do
+              dump
+              local box
+              box=$(python3 tools_tap.py ui.xml "$needle" || true)
+              if [ -n "$box" ]; then
+                echo "tap '$needle' at $box"
+                adb shell input tap $box
+                sleep 3
+                return 0
+              fi
+              adb shell input swipe 270 700 270 300 300 >/dev/null 2>&1
+              sleep 1
+            done
+            echo "::warning::'$needle' not found on screen"
+            return 1
+          }
+
+          shot() { adb exec-out screencap -p > "shots/$1.png" || true; }
+
+          shot 01-home
+          # «المزيد» ← مكتبة الحديث
+          tap_text "المزيد" || true
+          shot 02-more
+          tap_text "الحديث" || true
+          shot 03-hadith-list
+          tap_text "${{ inputs.book_name }}" || true
+          shot 04-book-index
+          # الفهرس لازم يكون ظاهر
+          dump
+          python3 tools_assert.py ui.xml "فهرس الأبواب" || { echo "::error::the chapter index did not open for ${{ inputs.book_name }}"; exit 1; }
+          # باب ← صفحة
+          python3 tools_tap.py ui.xml --first-row > firstrow.txt || true
+          if [ -s firstrow.txt ]; then adb shell input tap $(cat firstrow.txt); sleep 3; fi
+          shot 05-chapter
+          dump
+          python3 tools_assert.py ui.xml "حديث" || echo "::warning::no hadith text marker on the chapter page"
+          # رجوع خطوة خطوة
+          adb shell input keyevent 4; sleep 2; shot 06-back-to-index
+          dump
+          python3 tools_assert.py ui.xml "فهرس الأبواب" || { echo "::error::going back from the chapter did not return to the index"; exit 1; }
+          adb shell input keyevent 4; sleep 2; shot 07-back-to-list
+
+          # كتاب من غير تقسيم: لازم يفتح من غير ما يقع
+          tap_text "${{ inputs.flat_book_name }}" || true
+          shot 08-flat-book
+          sleep 2
+          PID1=$(adb shell pidof "$PKG" | tr -d '\r')
+          dump
+          python3 tools_assert.py ui.xml "حديث" || echo "::warning::no counter line on the flat book"
+          PID2=$(adb shell pidof "$PKG" | tr -d '\r')
+          echo "pid before=$PID1 after=$PID2"
+          test -n "$PID2" || { echo "::error::the app crashed on a book without divisions"; adb logcat -d | grep -iE 'FATAL|AndroidRuntime' | head -30; exit 1; }
+          test "$PID1" = "$PID2" || { echo "::error::the app restarted on a book without divisions"; exit 1; }
+          echo "INDEX-SMOKE OK"
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: index-smoke-evidence
+          path: |
+            shots/*.png
+            ui.xml
+            start.log
+          if-no-files-found: warn
