@@ -652,6 +652,36 @@ jobs:
           echo "constant asset paths checked: $(wc -l < /tmp/code-assets.txt) · missing: $missing"
           test "$missing" -eq 0
 
+      # أغلفة المكتبة مسارها متكوّن بالكود (`book_${id}_day.webp`)، فالبوابة اللي
+      # فوق بتتخطاه. البوابة دي بتقارن الـAPK بمانيفست المكتبة نفسه: كل كتاب
+      # لازم يكون له غلاف نهار وليل **جوه الـAPK**.
+      - name: Library covers — every book has a day and a night cover in the APK
+        working-directory: src
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          test -f "$APK" || { echo "::error::missing $APK"; exit 1; }
+          unzip -p "$APK" assets/flutter_assets/assets/data/library_manifest.json > /tmp/library_manifest.json \
+            || { echo "::error::library_manifest.json is not in the APK"; exit 1; }
+          unzip -l "$APK" | awk '{print $4}' | grep '^assets/flutter_assets/assets/covers/library/' > /tmp/apk-covers.txt || true
+          python3 - <<'PYCOV'
+          import json, os, sys
+          books = json.load(open('/tmp/library_manifest.json'))['books']
+          have = set(os.path.basename(l.strip()) for l in open('/tmp/apk-covers.txt') if l.strip())
+          missing = []
+          for b in books:
+              for v in ('day', 'night'):
+                  n = 'book_%s_%s.webp' % (b['id'], v)
+                  if n not in have:
+                      missing.append(n)
+          print('books=%d · cover files in APK=%d · missing=%d' % (len(books), len(have), len(missing)))
+          for m in missing[:10]:
+              print('  missing:', m)
+          if missing:
+              print('::error::%d book covers are not in the APK (asset layer not applied?)' % len(missing))
+              sys.exit(1)
+          PYCOV
+
       # الحكم على الأصول من جوه الـAPK مش من الشجرة: قايمة الأصول في pubspec
       # ممكن تنقص مجلد (زي assets/stories-kids/01/ اللي كان ناقص)، والملف
       # موجود في الشجرة والبوابة بتعدّه — لكن Flutter مابيحطش حاجة مش معلنة،
