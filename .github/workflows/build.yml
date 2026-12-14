@@ -15,6 +15,10 @@ on:
         description: 'Optional release asset (zip) unpacked OVER the tree after tibyan-assets.tar.gz'
         required: false
         default: 'extra-assets-hadith-isnad-v1.zip'
+      extra_assets_name_2:
+        description: 'Optional SECOND release asset (zip) unpacked AFTER extra_assets_name'
+        required: false
+        default: ''
       target_platform:
         description: 'value passed to flutter build --target-platform'
         required: false
@@ -63,6 +67,7 @@ jobs:
       SOURCE_REF: ${{ inputs.source_ref || 'main' }}
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
       EXTRA_ASSETS: ${{ inputs.extra_assets_name || 'extra-assets-hadith-isnad-v1.zip' }}
+      EXTRA_ASSETS_2: ${{ inputs.extra_assets_name_2 || '' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
       HADITH_EXPECTED: ${{ inputs.hadith_expected || 'db2f3777a167b7e04c9d5f89262755e3fbb8f7374d5cb2ae23182d2e4a378a77' }}
       HADITH_BOOKS: ${{ inputs.hadith_books || '18' }}
@@ -136,6 +141,73 @@ jobs:
             if [ -f "$f" ]; then echo "present: $f ($(stat -c%s "$f") bytes)"; else echo "::error::missing after layer: $f"; exit 1; fi
           done
           du -sh assets
+
+      - name: Layer the second extra asset pack on top (hadith pack)
+        working-directory: src
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          if [ -z "${EXTRA_ASSETS_2:-}" ]; then echo "no second extra assets layer requested"; exit 0; fi
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_2}'),''))")
+          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_2} missing on tag ${ASSETS_TAG}"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-2.zip
+          ls -l extra-assets-2.zip
+          unzip -o extra-assets-2.zip -d .
+          echo "after second layer: $(find assets -type f | wc -l) files"
+
+      - name: بوابة تنظيف نصوص الحديث + جرد الحزمة
+        working-directory: src
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import gzip, json, os, re, sys
+          AR = '٠١٢٣٤٥٦٧٨٩'
+          D = '0-9' + AR
+          MARK = re.compile(r'\[\s*([%s]{1,4})\s*/\s*([%s]{1,4})\s*\]' % (D, D))
+          WS = re.compile(r'[ \t\r\n\u00a0]{2,}')
+          TAT = re.compile('\u0640')
+          STARBOOKS = {'bukhari', 'tirmidhi'}
+          root = 'assets/hadith'
+          man = json.load(open(os.path.join(root, 'manifest.json'), encoding='utf-8'))
+          books = man.get('books', [])
+          print('HADITH_PKG books=%d total_records=%s' % (len(books), man.get('total_records')))
+          bad = 0
+          for f in sorted(os.listdir(root)):
+              if not f.endswith('.json.gz'):
+                  continue
+              b = f[:-8]
+              d = json.load(gzip.open(os.path.join(root, f), 'rt', encoding='utf-8'))
+              tat = dbl = mk = 0
+              for x in d:
+                  for k, v in x.items():
+                      if isinstance(v, str):
+                          vals = [v]
+                      elif isinstance(v, dict):
+                          vals = [vv for vv in v.values() if isinstance(vv, str)]
+                      else:
+                          continue
+                      for v in vals:
+                          tat += len(TAT.findall(v))
+                          dbl += len(WS.findall(v))
+                          mk += len(MARK.findall(v))
+              so = 0
+              if b in STARBOOKS:
+                  for x in d:
+                      t = x.get('text') or ''
+                      spans = [(m.start(), m.end()) for m in re.finditer(r'\{[^{}]*\}', t)]
+                      for m in re.finditer(r'\*', t):
+                          if not any(st <= m.start() < en for st, en in spans):
+                              so += 1
+              ok = (tat == 0 and dbl == 0 and mk == 0 and so == 0)
+              print('NORMALIZE %s spaces=%d tatweel=%d markers=%d stars_out=%d clean=%s'
+                    % (b, dbl, tat, mk, so, 'yes' if ok else 'NO'))
+              if not ok:
+                  bad += 1
+          print('NORMALIZE_RESULT:', 'PASS' if bad == 0 else 'FAIL (%d books)' % bad)
+          sys.exit(0 if bad == 0 else 1)
+          PY
 
       # ملفات الريبو اللي لازم تكسب على طبقة الأصول: ramadan_content.json في
       # طبقة tibyan-assets.tar.gz نسخة ناقصة (١٩٧١ بايت) والكامل ٢٦٨٤٢ بايت،
