@@ -1,0 +1,79 @@
+name: Probe the delivered APK on the emulator (selection colour)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: 'Build run that produced nibras-release (delivered APK)'
+        required: false
+        default: '49241007561'
+
+permissions:
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nibras-release
+          run-id: ${{ inputs.build_run_id || '49241007561' }}
+          github-token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Boot emulator, install the delivered APK, select an ayah, measure
+        run: |
+          set -euo pipefail
+          FOUND=$(find "$PWD" -name 'app-x86_64-release.apk' -type f | head -1)
+          [ -n "$FOUND" ] || FOUND=$(find "$PWD" -name '*.apk' -type f | head -1)
+          test -n "$FOUND" || { echo "::error::no APK in the artifact"; exit 1; }
+          cp "$FOUND" app-release.apk
+          echo "APK: $(stat -c%s app-release.apk) bytes · sha256=$(sha256sum app-release.apk | cut -d' ' -f1)"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { echo "::error::sdkmanager failed"; tail -30 sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n p34 -k "system-images;android-34;google_apis;x86_64" --force > avd.log 2>&1 || { echo "::error::avdmanager failed"; tail -20 avd.log; exit 1; }
+          sudo chmod 666 /dev/kvm || true
+          nohup emulator -avd p34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          adb shell wm size 540x960 || true
+          adb shell wm density 240 || true
+          timeout 900 adb install -r -t --no-streaming app-release.apk 2>&1 | tail -3
+          PKG=$(aapt dump badging app-release.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$(aapt dump badging app-release.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "package=$PKG activity=$ACT"
+          adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
+          sleep 22
+          adb exec-out screencap -p > shot-00-launch.png
+          # دخول كضيف ثم المصحف (نفس إحداثيات الـsmoke المعتمد)
+          adb shell input tap 270 846; sleep 10
+          adb exec-out screencap -p > shot-01-page.png
+          # ضغطتين على آية في نص الصفحة = تحديد
+          adb shell input tap 270 500; sleep 1; adb shell input tap 270 500; sleep 3
+          adb exec-out screencap -p > shot-02-selected.png
+          adb pull /sdcard/ui.xml ui.xml 2>/dev/null || true
+          python3 - <<'PY'
+          from PIL import Image
+          import collections, sys
+          im = Image.open('shot-02-selected.png').convert('RGB')
+          w,h = im.size
+          print('SHOT size', w, h)
+          c = collections.Counter(im.getpixel((x,y)) for x in range(0,w,4) for y in range(int(h*0.25), int(h*0.85), 4))
+          for col,n in c.most_common(8):
+              print('TOPDIFF colour', col, n)
+          PY
+      - name: Upload the probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-probe
+          path: |
+            shot-*.png
+            emulator.log
+          if-no-files-found: warn
