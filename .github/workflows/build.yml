@@ -455,7 +455,10 @@ jobs:
             test/ayah_rects_test.dart \
             test/tibyan_two_screens_test.dart \
             test/zz_probe_mushaf_tap_levels_test.dart \
-            test/zz_probe_mushaf_rects_after_load_test.dart 2>&1 | tee test-gate.log
+            test/zz_probe_mushaf_rects_after_load_test.dart \
+            test/qibla_reference_test.dart \
+            test/qibla_needle_screen_test.dart \
+            test/place_picker_test.dart 2>&1 | tee test-gate.log
 
       # كل المستودع: معلومة بس، مش بوابة.
       # رندر إثبات إصلاح الخط (اقتباس القصة + نص الإشعار). مش بوابة: الصور
