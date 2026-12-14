@@ -353,7 +353,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      PRIVATE_REPO: 'aiproaz2026-jpg/tibyan-app'
+      PRIVATE_REPO: 'hazzaalblushi95/tibyan-app'
       FLUTTER_VERSION: '3.50.3'
       ASSETS_TAG: assets-v1
       REF: ${{ inputs.ref || 'main' }}
