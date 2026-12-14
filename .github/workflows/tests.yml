@@ -188,13 +188,22 @@ jobs:
       run: |
         set +e
         PROBE_PATHS=$(printf '%s\n' $TEST_PATHS | grep -E '(zz_probe|_probe)' | tr '\n' ' ')
-        # عيوب قديمة معزولة: بتتشغّل هنا عشان تفضل ظاهرة في اللوج.
         if [ -z "$PROBE_PATHS" ]; then
           echo "PROBE: مفيش ملفات بروب في الطلب."
           exit 0
         fi
         flutter test --reporter expanded $PROBE_PATHS 2>&1 | tee probe.log | tail -40
-        flutter test --reporter expanded --tags known-issue $TEST_PATHS 2>&1 | tee known-issue.log | tail -20 || true
+        exit 0
+    - name: known-issue (report only) — العيوب القديمة المعزولة
+      if: always()
+      continue-on-error: true
+      working-directory: src
+      timeout-minutes: 10
+      run: |
+        set +e
+        flutter test --reporter expanded --tags known-issue $TEST_PATHS 2>&1 | tee known-issue.log
+        echo "--- ملخص العيوب المعزولة"
+        grep -E '^[0-9]+:[0-9]+ \+[0-9]+' known-issue.log | tail -1 || true
         exit 0
     - name: Upload the proof renders (from the contrast tests)
       if: always()
