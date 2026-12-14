@@ -162,6 +162,13 @@ jobs:
       run: |
         set -o pipefail
         set +e
+        # **مفيش تشغيل كامل للشجرة لما الطلب مفيهوش مسارات.** قبل كده كان
+        # `test_paths` الفاضي بيرجع لـ`test`، فالبوابة كانت بتشغّل كل التستات
+        # وتقعد ساعة (وده اللي كان بيعلّق الرن ويمنع اللي بعده).
+        if [ -z "${{ inputs.test_paths }}" ]; then
+          echo "GATE: الطلب مفيهوش test_paths — مفيش تشغيل كامل."
+          exit 0
+        fi
         # الفصل بالاسم مش بالوسوم: ملفات @Tags اتشالت من الشجرة (الكوميت
         # اترجع)، فـ`--exclude-tags` بقى بيستثني صفر حاجة والبوابة كانت
         # بتشغّل كل تستات الـgolden ⇒ أحمر دايمًا. الفلتر ده بلا أي تغيير في الكود.
@@ -178,7 +185,7 @@ jobs:
         # نفس اللحظة اللي ملفات تانية شغالة فيها، والرنر كان بيقع بـsegfault في
         # الآخر (الاختبار نفسه بينجح). التسلسل بيمنع ضغط الذاكرة، والملفات كلها
         # بتشتغل برضه — مش بنشيل أي تست.
-        flutter test --concurrency=1 --reporter expanded $GOLDEN_FLAG --exclude-tags known-issue $GATE_PATHS 2>&1 | tee test-all.log
+        timeout 900 flutter test --concurrency=1 --reporter expanded $GOLDEN_FLAG --exclude-tags known-issue $GATE_PATHS 2>&1 | tee test-all.log
         RC=${PIPESTATUS[0]}
         echo "--- failing tests"
         grep -E '\[E\]' test-all.log | head -40 || true
@@ -194,7 +201,7 @@ jobs:
         SKIP_RE='(splash_frames|_shot|zz_probe|_probe|golden|snapshot)'
         VIS_PATHS=$(printf '%s\n' $TEST_PATHS | grep -E "$SKIP_RE" | tr '\n' ' ')
         echo "BASELINE_PATHS: $VIS_PATHS"
-        flutter test --reporter expanded --update-goldens $VIS_PATHS 2>&1 | tee baselines.log
+        timeout 300 flutter test --reporter expanded --update-goldens $VIS_PATHS 2>&1 | tee baselines.log
         echo "--- ملخص توليد الـbaselines"
         grep -E '^[0-9]+:[0-9]+ \+[0-9]+' baselines.log | tail -1 || true
         echo "--- الملفات المولّدة"
@@ -239,7 +246,7 @@ jobs:
         fi
         echo "VIS_PATHS: $VIS_PATHS"
         set +e
-        flutter test --reporter expanded $VIS_PATHS 2>&1 | tee visual.log
+        timeout 300 flutter test --reporter expanded $VIS_PATHS 2>&1 | tee visual.log
         VIS_RC=${PIPESTATUS[0]}
         set -e
         echo "--- ملخص البصري"
@@ -278,7 +285,7 @@ jobs:
           echo "PROBE: مفيش ملفات بروب في الطلب."
           exit 0
         fi
-        flutter test --reporter expanded $PROBE_PATHS 2>&1 | tee probe.log | tail -40
+        timeout 300 flutter test --reporter expanded $PROBE_PATHS 2>&1 | tee probe.log | tail -40
         exit 0
     - name: known-issue (report only) — العيوب القديمة المعزولة
       if: always()
@@ -287,7 +294,7 @@ jobs:
       timeout-minutes: 10
       run: |
         set +e
-        flutter test --reporter expanded --tags known-issue $TEST_PATHS 2>&1 | tee known-issue.log
+        timeout 300 flutter test --reporter expanded --tags known-issue $TEST_PATHS 2>&1 | tee known-issue.log
         echo "--- ملخص العيوب المعزولة"
         grep -E '^[0-9]+:[0-9]+ \+[0-9]+' known-issue.log | tail -1 || true
         exit 0
