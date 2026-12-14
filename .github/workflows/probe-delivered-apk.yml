@@ -51,13 +51,25 @@ jobs:
           adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
           sleep 22
           adb exec-out screencap -p > shot-00-launch.png
-          # المصحف من الناف بار السفلي (الرئيسية · المصحف · القبلة · الإعدادات)
-          adb shell input tap 319 880; sleep 12
+          # استنى الإقلاع الكامل وارفع شاشة القفل قبل أي لمسة
+          for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break; sleep 2; done
+          adb shell wm dismiss-keyguard || true
+          sleep 2
+          echo "FOCUS: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')"
+          adb exec-out screencap -p > shot-00-home.png
+          # المصحف من الناف بار السفلي: الأيقونة ثم النص كخطة بديلة
+          adb shell input tap 319 868; sleep 8
           adb exec-out screencap -p > shot-01-page.png
+          if cmp -s shot-00-home.png shot-01-page.png; then
+            adb shell input tap 319 900; sleep 8
+            adb exec-out screencap -p > shot-01-page.png
+            echo "TAP retried at 319,900"
+          fi
+          echo "AFTERNAV: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')"
           # ضغطتين على آية في نص الصفحة = تحديد
           adb shell input tap 270 480; sleep 1; adb shell input tap 270 480; sleep 4
           adb exec-out screencap -p > shot-02-selected.png
-          # سحب على ٣ آيات (ضغطة طويلة + سحب) لصورة المستخدم
+          # سحب على ٣ آيات
           adb shell input swipe 270 420 270 640 900; sleep 3
           adb exec-out screencap -p > shot-03-dragged.png
           python3 -m pip install --quiet pillow || true
