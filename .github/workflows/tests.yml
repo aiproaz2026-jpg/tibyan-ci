@@ -159,6 +159,21 @@ jobs:
         echo "--- last summary"
         grep -E "^[0-9]+:[0-9]+ \+[0-9]+" test-all.log | tail -1 || true
         exit "$RC"
+    - name: goldens (generate baselines) — runs only when update_goldens=true
+      if: always() && inputs.update_goldens == true
+      working-directory: src
+      timeout-minutes: 20
+      run: |
+        set +e
+        SKIP_RE='(splash_frames|_shot|zz_probe|_probe|golden|snapshot)'
+        VIS_PATHS=$(printf '%s\n' $TEST_PATHS | grep -E "$SKIP_RE" | tr '\n' ' ')
+        echo "BASELINE_PATHS: $VIS_PATHS"
+        flutter test --reporter expanded --update-goldens $VIS_PATHS 2>&1 | tee baselines.log
+        echo "--- ملخص توليد الـbaselines"
+        grep -E '^[0-9]+:[0-9]+ \+[0-9]+' baselines.log | tail -1 || true
+        echo "--- الملفات المولّدة"
+        ls -la test/goldens/*.png 2>/dev/null | wc -l || true
+        exit 0
     - name: visual (golden + render) — report only
       if: always()
       continue-on-error: true
@@ -179,6 +194,11 @@ jobs:
         grep -E '^[0-9]+:[0-9]+ \+[0-9]+' visual.log | tail -1 || true
         echo "--- فروق golden بالاسم"
         grep -E 'Golden .*differs|\[E\]|pixels' visual.log | head -80 || true
+        echo "--- عدد اللي عدّى واللي اختلف"
+        grep -cE '\[E\]' visual.log || true
+        grep -E '^[0-9]+:[0-9]+ \+[0-9]+' visual.log | tail -1 || true
+        echo "--- صور الفروق المولّدة"
+        ls -la test/goldens/failures 2>/dev/null | head -20 || echo "مفيش مجلد failures"
         exit 0
     - name: probe — report only
       if: always()
@@ -212,6 +232,24 @@ jobs:
       with:
         name: proof-renders
         path: src/build/proof/**
+        if-no-files-found: ignore
+        retention-days: 14
+    - name: Upload generated goldens (baselines)
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: goldens-generated
+        path: src/test/goldens/**/*.png
+        if-no-files-found: ignore
+        retention-days: 14
+    - name: Upload golden diffs (failures)
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: golden-diffs
+        path: src/test/goldens/failures/**
         if-no-files-found: ignore
         retention-days: 14
     - name: Upload the test log
