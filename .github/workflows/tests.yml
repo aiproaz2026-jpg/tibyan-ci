@@ -152,7 +152,11 @@ jobs:
         echo "GATE_PATHS: $GATE_PATHS"
         GOLDEN_FLAG=""
         if [ "$UPDATE_GOLDENS" = "true" ]; then GOLDEN_FLAG="--update-goldens"; echo "regenerating goldens"; fi
-        flutter test --reporter expanded $GOLDEN_FLAG --exclude-tags known-issue $GATE_PATHS 2>&1 | tee test-all.log
+        # --concurrency=1: ملفات زي بوابة الحديث بتحمّل ١٨ كتاب (٨٥٧٤٤ سجل) في
+        # نفس اللحظة اللي ملفات تانية شغالة فيها، والرنر كان بيقع بـsegfault في
+        # الآخر (الاختبار نفسه بينجح). التسلسل بيمنع ضغط الذاكرة، والملفات كلها
+        # بتشتغل برضه — مش بنشيل أي تست.
+        flutter test --concurrency=1 --reporter expanded $GOLDEN_FLAG --exclude-tags known-issue $GATE_PATHS 2>&1 | tee test-all.log
         RC=${PIPESTATUS[0]}
         echo "--- failing tests"
         grep -E '\[E\]' test-all.log | head -40 || true
