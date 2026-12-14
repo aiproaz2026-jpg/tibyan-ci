@@ -46,11 +46,18 @@ jobs:
     - name: Pull the private source tree
       run: "set -euo pipefail\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\ncurl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \\\n  \"$api/tarball/${REF}\" -o src.tar.gz\necho \"source_tarball_sha256=$(sha256sum src.tar.gz | cut -d' ' -f1)\" | tee source-commit.txt\necho \"ref=${REF}\" | tee -a source-commit.txt\nmkdir -p src && tar xzf src.tar.gz -C src --strip-components=1\ntest -f src/pubspec.yaml\n"
       timeout-minutes: 8
+    - name: Restore the asset layers (cache)
+      id: assets-cache
+      uses: actions/cache@v4
+      with:
+        path: src/assets
+        key: tibyan-assets-${{ env.ASSETS_TAG }}-${{ env.EXTRA_ASSETS }}-${{ env.EXTRA_ASSETS_2 }}-${{ env.HADITH_EXPECTED }}
     - name: Pull the private build assets
       working-directory: src
       run: "set -euo pipefail\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\ncurl -sS -H \"Authorization: Bearer $GH_TOKEN\" \"$api/releases/tags/${ASSETS_TAG}\" -o release.json\nfor f in tibyan-assets.tar.gz signing.tar.gz; do\n  id=$(python3 -c \"import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))\")\n  test -n \"$id\" || { echo \"::error::asset $f missing on tag ${ASSETS_TAG}\"; exit 1; }\n  curl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/octet-stream\" \"$api/releases/assets/$id\" -o \"$f\"\n  tar xzf \"$f\" -C .\ndone\necho \"asset files: $(find assets -type f | wc -l)\"\n"
       timeout-minutes: 8
     - name: Layer extra assets on top (optional)
+      if: steps.assets-cache.outputs.cache-hit != 'true'
       working-directory: src
       run: 'set -euo pipefail
 
@@ -71,6 +78,7 @@ jobs:
         '
       timeout-minutes: 8
     - name: Layer the second extra asset pack on top (optional)
+      if: steps.assets-cache.outputs.cache-hit != 'true'
       working-directory: src
       run: "set -euo pipefail\nif [ -z \"${EXTRA_ASSETS_2:-}\" ]; then echo \"no second extra assets layer requested\"; exit 0; fi\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\nid=$(python3 -c \"import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_2}'),''))\")\ntest -n \"$id\" || { echo \"::error::asset ${EXTRA_ASSETS_2} missing on tag ${ASSETS_TAG}\"; exit 1; }\ncurl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/octet-stream\" \"$api/releases/assets/$id\" -o extra-assets-2.zip\nunzip -o extra-assets-2.zip -d .\necho \"after second layer: $(find assets -type f | wc -l) files\"\necho \"--- الأصول اللي شاشة الرئيسية بتطلبها، بعد الطبقتين (ls فعلي مش استنتاج):\"\nfor f in taat_256 sadaqat_256 mosques_256 hifz_256 awards_256; do\n  ls -l \"assets/icons/sections/$f.png\" || { echo \"::error::assets/icons/sections/$f.png مش موجود بعد الطبقتين\"; exit 1; }\ndone\nls -l assets/icons/sections/ | head -20\n"
       timeout-minutes: 8
@@ -88,6 +96,16 @@ jobs:
         channel: stable
         cache: true
       timeout-minutes: 10
+    - name: Provide /downloads for the local probe tests
+      working-directory: src
+      timeout-minutes: 2
+      run: |
+        # تستات zz_* المحلية بتكتب صورها في /downloads، والرنر ماعندهوش المسار
+        # ده فكانت بتفشل بـPathAccessException (٤٣ فشل في الرن الكامل).
+        # بنعمله هنا بدل ما نعدّل ٢٠ ملف.
+        sudo mkdir -p /downloads
+        sudo chown -R "$(id -u):$(id -g)" /downloads
+        ls -ld /downloads
     - name: pub get
       working-directory: src
       run: 'set -o pipefail
