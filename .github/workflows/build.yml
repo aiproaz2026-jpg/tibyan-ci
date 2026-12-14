@@ -617,11 +617,7 @@ jobs:
             # تشخيص التوقيع: ليه الـAPK بيطلع من غير Signing Block.
             echo "--- android/key.properties:"; sed -e 's/^\(storePassword\|keyPassword\)=.*/\1=<hidden>/' android/key.properties || echo "no key.properties"
             echo "--- keystores:"; ls -l android/app/*.jks 2>&1 || echo "no jks"
-            echo "--- META-INF signature entries in the APK:"; python3 -c "
-import sys,zipfile
-z=zipfile.ZipFile(sys.argv[1])
-print([n for n in z.namelist() if n.startswith('META-INF/') and (n.endswith('.RSA') or n.endswith('.DSA') or n.endswith('.EC') or n.endswith('.SF') or n.endswith('MANIFEST.MF'))])
-" "$APK" || echo "META-INF scan failed"
+            echo "--- META-INF signature entries in the APK:"; python3 -c "import sys,zipfile;print([n for n in zipfile.ZipFile(sys.argv[1]).namelist() if n.startswith('META-INF/')])" "$APK" || echo "META-INF scan failed"
             if [ -n "$APKSIGNER" ]; then
               echo "--- apksigner verify --verbose:"; "$APKSIGNER" verify --verbose "$APK" 2>&1 | head -15 || true
               "$APKSIGNER" verify --print-certs "$APK" 2>&1 | grep -E 'Signer #1 certificate' || echo "WARN: no signer line"
