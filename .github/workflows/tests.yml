@@ -216,7 +216,10 @@ jobs:
           exit 0
         fi
         echo "VIS_PATHS: $VIS_PATHS"
+        set +e
         flutter test --reporter expanded $VIS_PATHS 2>&1 | tee visual.log
+        VIS_RC=${PIPESTATUS[0]}
+        set -e
         echo "--- ملخص البصري"
         grep -E '^[0-9]+:[0-9]+ \+[0-9]+' visual.log | tail -1 || true
         echo "--- فروق golden بالاسم"
@@ -226,7 +229,21 @@ jobs:
         grep -E '^[0-9]+:[0-9]+ \+[0-9]+' visual.log | tail -1 || true
         echo "--- صور الفروق المولّدة"
         ls -la test/goldens/failures 2>/dev/null | head -20 || echo "مفيش مجلد failures"
-        exit 0
+        # مفيش فشل مدفون: الملفات المتخطّية بتتسمّى، وفشلها بيوقف الجوب.
+        SKIPPED=$(printf '%s\n' $TEST_PATHS | grep -E "$SKIP_RE" | wc -l | tr -d ' ')
+        echo "SKIPPED=$SKIPPED"
+        printf '%s\n' $TEST_PATHS | grep -E "$SKIP_RE" | sed 's/^/  skipped: /' || true
+        FAILED_IN_SKIPPED=$(grep -cE '\[E\]' visual.log || true)
+        echo "FAILED_IN_SKIPPED=$FAILED_IN_SKIPPED"
+        echo "VIS_RC=$VIS_RC"
+        if [ "$VIS_RC" -ne 0 ]; then
+          echo "::error::الخطوة البصرية فشلت (rc=$VIS_RC) — مش هتتبلع. اقرأ visual.log."
+          exit "$VIS_RC"
+        fi
+        if [ "$FAILED_IN_SKIPPED" -ne 0 ]; then
+          echo "::error::فيه $FAILED_IN_SKIPPED فشل في الملفات البصرية"
+          exit 1
+        fi
     - name: probe — report only
       if: always()
       continue-on-error: true
