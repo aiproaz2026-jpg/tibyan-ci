@@ -136,8 +136,29 @@ jobs:
     - name: tests (no renders) — gate
       if: always() && steps.analyze.outcome == 'success'
       working-directory: src
-      run: "set -o pipefail\n          set +e\n          GOLDEN_FLAG=\"\"\n          if [ \"$UPDATE_GOLDENS\" = \"true\" ]; then GOLDEN_FLAG=\"--update-goldens\"; echo \"regenerating goldens\"; fi\n          echo \"TEST_PATHS: $TEST_PATHS\"\n          flutter test --reporter expanded $GOLDEN_FLAG --exclude-tags golden,render,probe $TEST_PATHS 2>&1 | tee test-all.log\n          RC=${PIPESTATUS[0]}\n          echo \"--- failing tests\"\n          grep -E '\\[E\\]' test-all.log | head -40 || true\n          echo \"--- last summary\"\n          grep -E \"^[0-9]+:[0-9]+ \\+[0-9]+\" test-all.log | tail -1 || true\n          exit \"$RC\""
       timeout-minutes: 25
+      run: |
+        set -o pipefail
+        set +e
+        # الفصل بالاسم مش بالوسوم: ملفات @Tags اتشالت من الشجرة (الكوميت
+        # اترجع)، فـ`--exclude-tags` بقى بيستثني صفر حاجة والبوابة كانت
+        # بتشغّل كل تستات الـgolden ⇒ أحمر دايمًا. الفلتر ده بلا أي تغيير في الكود.
+        SKIP_RE='(splash_frames|_shot|zz_probe|_probe|golden|snapshot)'
+        GATE_PATHS=$(printf '%s\n' $TEST_PATHS | grep -vE "$SKIP_RE" | tr '\n' ' ')
+        if [ -z "$GATE_PATHS" ]; then
+          echo "GATE: مفيش مسارات منطق في الطلب."
+          exit 0
+        fi
+        echo "GATE_PATHS: $GATE_PATHS"
+        GOLDEN_FLAG=""
+        if [ "$UPDATE_GOLDENS" = "true" ]; then GOLDEN_FLAG="--update-goldens"; echo "regenerating goldens"; fi
+        flutter test --reporter expanded $GOLDEN_FLAG $GATE_PATHS 2>&1 | tee test-all.log
+        RC=${PIPESTATUS[0]}
+        echo "--- failing tests"
+        grep -E '\[E\]' test-all.log | head -40 || true
+        echo "--- last summary"
+        grep -E "^[0-9]+:[0-9]+ \+[0-9]+" test-all.log | tail -1 || true
+        exit "$RC"
     - name: visual (golden + render) — report only
       if: always()
       continue-on-error: true
@@ -145,8 +166,19 @@ jobs:
       timeout-minutes: 20
       run: |
         set +e
-        flutter test --reporter expanded --tags golden,render $TEST_PATHS 2>&1 | tee visual.log | tail -40
+        # العكس: البصري بياخد بس الملفات المستثناة من البوابة.
+        SKIP_RE='(splash_frames|_shot|zz_probe|_probe|golden|snapshot)'
+        VIS_PATHS=$(printf '%s\n' $TEST_PATHS | grep -E "$SKIP_RE" | tr '\n' ' ')
+        if [ -z "$VIS_PATHS" ]; then
+          echo "VISUAL: مفيش ملفات بصرية في الطلب."
+          exit 0
+        fi
+        echo "VIS_PATHS: $VIS_PATHS"
+        flutter test --reporter expanded $VIS_PATHS 2>&1 | tee visual.log
+        echo "--- ملخص البصري"
         grep -E '^[0-9]+:[0-9]+ \+[0-9]+' visual.log | tail -1 || true
+        echo "--- فروق golden بالاسم"
+        grep -E 'Golden .*differs|\[E\]|pixels' visual.log | head -80 || true
         exit 0
     - name: probe — report only
       if: always()
@@ -155,7 +187,12 @@ jobs:
       timeout-minutes: 20
       run: |
         set +e
-        flutter test --reporter expanded --tags probe $TEST_PATHS 2>&1 | tee probe.log | tail -40
+        PROBE_PATHS=$(printf '%s\n' $TEST_PATHS | grep -E '(zz_probe|_probe)' | tr '\n' ' ')
+        if [ -z "$PROBE_PATHS" ]; then
+          echo "PROBE: مفيش ملفات بروب في الطلب."
+          exit 0
+        fi
+        flutter test --reporter expanded $PROBE_PATHS 2>&1 | tee probe.log | tail -40
         exit 0
     - name: Upload the proof renders (from the contrast tests)
       if: always()
