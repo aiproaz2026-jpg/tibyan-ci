@@ -365,6 +365,17 @@ jobs:
         path: src/test/goldens/failures/**
         if-no-files-found: ignore
         retention-days: 14
+    # **رندر الكارت**: أي كارت/شاشة بتتغير لازم تتشاف بعين قبل ما تتقال خلصت.
+    # التست بيكتب /tmp/card_<الشكل>.png — بنرفعهم هنا (لو موجودين بس).
+    - name: Upload card renders
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: card-renders
+        path: /tmp/card_*.png
+        if-no-files-found: ignore
+        retention-days: 14
     - name: Upload the test log
       if: always()
       timeout-minutes: 3
