@@ -38,7 +38,9 @@ jobs:
         curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
           "$api/actions/artifacts/$id/zip" -o apk.zip
         unzip -o apk.zip -d apk
-        APK=$(find apk -name '*.apk' | head -1)
+        # الإيميوليتور x86_64 — نفضّل الـAPK المطابق، وإلا الأول.
+        APK=$(find apk -name '*x86_64*.apk' | head -1)
+        test -n "$APK" || APK=$(find apk -name '*.apk' | head -1)
         test -n "$APK" || { echo "::error::مفيش APK في الأرتيفاكت"; exit 1; }
         echo "APK=$APK" >> "$GITHUB_ENV"
         ls -l "$APK"
