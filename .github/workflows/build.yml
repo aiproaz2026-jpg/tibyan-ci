@@ -647,7 +647,10 @@ jobs:
           done | tee "$GITHUB_WORKSPACE/apk-signer.txt"
           # **مفيش `exit 0` هنا.** كان بيبلع فشل الفحص (pipefail مع exit جوه
           # subshell)، فالخطوة كانت بتعدّي وهي فاشلة.
-          test "$CHECKED" -gt 0 || { echo "::error::no APK was built for this target"; exit 1; }
+          # و`CHECKED` مش بينفع للحساب هنا: اللوب جوه pipeline في subshell،
+          # فالقيمة مش بترجع للأب. بنعدّ من الملف نفسه.
+          grep -q '^=== ' "$GITHUB_WORKSPACE/apk-signer.txt" || {
+            echo "::error::no APK was built for this target"; exit 1; }
 
       # share_plus's FileProvider has to be in the manifest the APK ships with,
       # otherwise sharing an image crashes on a real device and nowhere else.
@@ -869,8 +872,14 @@ jobs:
           import gzip, hashlib, json, zipfile
           def sha(b):
               return hashlib.sha256(b).hexdigest()
+          # الأبيات اللي اتبنت فعلًا بس — البناء بـ--target-platform android-arm64
+          # مش بينتج x86_64، والملف الغائب كان بيسقّط الخطوة بـFileNotFoundError.
+          import os
           for abi in ('arm64-v8a', 'x86_64'):
               apk = f'build/app/outputs/flutter-apk/app-{abi}-release.apk'
+              if not os.path.exists(apk):
+                  print(f'skip (not built for this target): {apk}')
+                  continue
               z = zipfile.ZipFile(apk)
               inv = open(f'apk-inventory-{abi}.tsv', 'w', encoding='utf-8')
               had = open(f'hadith-inventory-{abi}.tsv', 'w', encoding='utf-8')
