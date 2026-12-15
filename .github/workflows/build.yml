@@ -1453,8 +1453,9 @@ jobs:
           sleep 20
           tapxy 270 846
           sleep 10
-          SIZE=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\).*/\1 \2/p')
-          SW=$(echo "$SIZE" | cut -d' ' -f1); SH=$(echo "$SIZE" | cut -d' ' -f2)
+          # المقاس مثبّت فوق في نفس الخطوة: `adb shell wm size 540x960`.
+          # (القراءة من `wm size` كسرت الحساب: المخرَج سطرين بـ\r.)
+          SW=540; SH=960
           X1=$((SW * 85 / 100)); X0=$((SW * 15 / 100)); Y=$((SH * 55 / 100))
           echo "swipe geometry: ${SW}x${SH} from $X1 to $X0 at y=$Y"
           FOUND=0
