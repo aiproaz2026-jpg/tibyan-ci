@@ -72,27 +72,7 @@ jobs:
         disable-animations: true
         emulator-boot-timeout: 900
         emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-        script: |
-          set -euo pipefail
-          adb install -r "$APK"
-          PKG=$(aapt dump badging "$APK" 2>/dev/null | sed -n "s/package: name='\([^']*\)'.*/\1/p" || true)
-          PKG=${PKG:-com.example.nibras}
-          echo "PKG=$PKG"
-          adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION || true
-          adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION || true
-          # **موقع الجيزة الحقيقي** — مش 0,0 ومش موقع افتراضي.
-          adb emu geo fix 31.2089 30.0131
-          adb shell settings put secure location_mode 3 || true
-          adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
-          sleep 25
-          mkdir -p shots
-          adb exec-out screencap -p > shots/01_launch.png
-          # صفر استثناءات: أي crash في اللوج يفشل الرن
-          adb logcat -d > logcat.txt || true
-          if grep -qE "FATAL EXCEPTION|AndroidRuntime: Process: $PKG" logcat.txt; then
-            echo "::error::التطبيق كراش على الجهاز"; grep -A 15 "FATAL EXCEPTION" logcat.txt | head -40; exit 1
-          fi
-          echo "GATE_LAUNCH ok"
+        script: bash .github/scripts/device_gate.sh
     - name: Upload the device screenshots
       if: always()
       timeout-minutes: 5
