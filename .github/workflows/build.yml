@@ -368,15 +368,10 @@ jobs:
           echo "mushaf pages dirs left: $(ls -d assets/mushaf/pages assets/mushaf/pages_hd 2>/dev/null | wc -l)"
           # pubspec بيسرد المجلدين و٧٦ ملف webp بالاسم — لازم يتنضف معاهم،
           # وإلا flutter build بيفشل بـ"unable to find directory entry".
-          python3 -c "
-import sys
-drop=('assets/mushaf/pages/','assets/mushaf/pages_hd/','assets/backgrounds/share_bg_')
-src=open('pubspec.yaml').read().splitlines(True)
-kept=[l for l in src if not any(d in l for d in drop)]
-print('pubspec lines before/after:', len(src), len(kept))
-open('pubspec.yaml','w').writelines(kept)
-"
-          echo "pubspec refs to pruned paths: $(grep -c -e 'assets/mushaf/pages' -e 'share_bg_' pubspec.yaml || true)"
+          before_pub=$(wc -l < pubspec.yaml)
+          sed -i -e '/assets\/mushaf\/pages\//d' -e '/assets\/mushaf\/pages_hd\//d' -e '/assets\/backgrounds\/share_bg_/d' pubspec.yaml
+          echo "pubspec lines before/after: ${before_pub} $(wc -l < pubspec.yaml)"
+          echo "pubspec refs to pruned paths: $(grep -c -e 'mushaf/pages' -e 'share_bg_' pubspec.yaml || true)"
 
       # لازم نسخة kids_stories.json المعتمدة هي اللي تفوز بعد كل الطبقات.
       # الأيقونات لازم تكون بخلفية شفافة فعلًا بعد كل الطبقات — التحقق من بايتات الألفا نفسها مش من اسم الملف.
