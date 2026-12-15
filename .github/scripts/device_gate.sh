@@ -9,8 +9,26 @@
 set -euo pipefail
 
 : "${APK:?APK مش متحدد}"
-PKG=$(aapt dump badging "$APK" 2>/dev/null | sed -n "s/package: name='\([^']*\)'.*/\1/p" || true)
-PKG=${PKG:-com.example.nibras}
+# اسم الحزمة: `aapt` مش على الـPATH في صورة الرانر (رن ٤٩٦٠٩٦٠٧٨٠٩ فشل بـ127).
+# بندوّر عليه في build-tools، وبعدها `aapt2`، وبعدها `apkanalyzer` — ومفيش
+# اسم حزمة مخترع: لو الكل غايب الرن يفشل ويقول السبب.
+PKG=""
+for AAPT in $(ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/aapt 2>/dev/null | sort -V | tail -3) \
+            $(command -v aapt aapt2 2>/dev/null); do
+  PKG=$("$AAPT" dump badging "$APK" 2>/dev/null | sed -n "s/package: name='\([^']*\)'.*/\1/p" | head -1 || true)
+  [ -n "$PKG" ] && { echo "AAPT=$AAPT"; break; }
+done
+if [ -z "$PKG" ]; then
+  AN=$(ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/cmdline-tools/*/bin/apkanalyzer 2>/dev/null | tail -1 || true)
+  if [ -n "$AN" ]; then
+    PKG=$("$AN" manifest application-id "$APK" 2>/dev/null | tr -d '\r' | head -1 || true)
+    echo "APKANALYZER=$AN"
+  fi
+fi
+if [ -z "$PKG" ]; then
+  echo "::error::معرفتش أقرا اسم الحزمة من الـAPK — مفيش aapt/aapt2/apkanalyzer"
+  exit 1
+fi
 echo "PKG=$PKG"
 
 adb install -r "$APK"
