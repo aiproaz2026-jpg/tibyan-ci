@@ -1443,33 +1443,32 @@ jobs:
           tapxy 80 487
           sleep 10
           shot shot-24-page3.png
-          # --- صفحة ٧: **سحب على الـPageView** بدل خانات إحداثيات محفوظة.
+          # --- صفحة ٧: **سحب على الـPageView** مع تحقق من الشاشة نفسها.
           # المسار القديم (شيت + خانة رقم) ماوصّلش للصفحة: كل اللقطات طلعت
-          # صفحة ١، فالطريقة دي بتقيس الوصول من الشاشة نفسها.
+          # صفحة ١. هنا بنسحب وبنقرا نصوص الشاشة بعد كل سحبة لحد ما نلاقي
+          # آية صفحة ٧ (٢:٣٨).
           adb shell am force-stop "$PKG" || true
           sleep 2
           adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
           sleep 20
           tapxy 270 846
           sleep 10
-          for i in 1 2 3 4 5 6; do
-            adb shell input swipe 460 520 60 520 260 || true
+          SIZE=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\).*/\1 \2/p')
+          SW=$(echo "$SIZE" | cut -d' ' -f1); SH=$(echo "$SIZE" | cut -d' ' -f2)
+          X1=$((SW * 85 / 100)); X0=$((SW * 15 / 100)); Y=$((SH * 55 / 100))
+          echo "swipe geometry: ${SW}x${SH} from $X1 to $X0 at y=$Y"
+          FOUND=0
+          for i in $(seq 1 12); do
+            adb shell input swipe "$X1" "$Y" "$X0" "$Y" 260 || true
             sleep 3
+            adb shell uiautomator dump /sdcard/ui7.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/ui7.xml /tmp/ui7.xml >/dev/null 2>&1 || true
+            TXT=$(python3 -c "import re,sys;x=open('/tmp/ui7.xml',encoding='utf-8').read();print(' | '.join(sorted({v.strip() for v in re.findall(r'(?:text|content-desc)=\"([^\"]+)\"',x) if v.strip()})))" 2>/dev/null || true)
+            echo "swipe $i -> $TXT"
+            if printf '%s' "$TXT" | grep -qE '٢:٣٨|2:38'; then FOUND=1; echo "PAGE7_OK after $i swipes"; break; fi
           done
-          sleep 4
-          adb shell uiautomator dump /sdcard/ui7.xml >/dev/null 2>&1 || true
-          adb pull /sdcard/ui7.xml /tmp/ui7.xml >/dev/null 2>&1 || true
-          python3 - <<'PYX' || true
-          import re
-          try:
-              x = open('/tmp/ui7.xml', encoding='utf-8').read()
-          except Exception as e:
-              print('ui7 dump unreadable:', e); raise SystemExit(0)
-          for m in re.finditer(r'(?:text|content-desc)="([^"]+)"', x):
-              v = m.group(1).strip()
-              if v:
-                  print('UI7:', v)
-          PYX
+          test "$FOUND" -eq 1 || echo "::warning::مش لاقي ٢:٣٨ في نصوص الشاشة بعد السحب — اللقطة هي الدليل"
+          sleep 3
           shot shot-31-page7.png
           # --- صفحة ٦٠٤ (آخر صفحة): شريحة «آية …» فوق
           tapxy 270 120
