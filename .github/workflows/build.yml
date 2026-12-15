@@ -343,33 +343,38 @@ jobs:
             exit 1
           fi
 
-      # نسخ المصحف المكررة: الرسم كله من صور السطور (`MushafLinePage`).
-      # النسختين الكاملتين (`pages` ٦٠٤ ملف · `pages_hd` ٦٠٤ ملف) مفيش كود
-      # بيقراهم — بوابة `zz_mushaf_unified_source_test` بتفشل لو رجع أي مرجع.
-      # والـ٧٦ WebP في `backgrounds` نسخة تانية من `share_themes/*.jpg` اللي
-      # الكود بيستخدمها، وبرضه صفر مرجع.
+      # **الصفحة المطبوعة هي الرسم الوحيد للمصحف** (قرار ١٥ ديسمبر ٧:١٤م).
+      # `pages/*.webp` بتتحول لـq90 (١٣٤٫٨ ← ١٢٥٫٩ ميجا · أقصى فرق بكسل ١٥/٢٥٥،
+      # متطابقة بالعين عند ١٠٠٪) وبتبقى هي الصفحة.
+      # صور السطور (`lines` ٩٠٦٠ ملف) **بتتشال**: كانت سطور معاد ترتيبها بمسافة
+      # ١٥٠ على عرض ١١٢٠ (١٣٫٤٪) بدل ١٠٫١٪ في المطبوع — وده كان سبب «الكلام
+      # ممدود والسطور مضغوطة والنص صغير». `pages_hd` نسخة تانية مفيش كود بيقراها.
       # الحذف هنا **مش في الشجرة**: الأصول بتيجي من طبقة، والقص بيحصل قبل البناء.
-      - name: Prune the mushaf copies and duplicate backgrounds no code draws
+      - name: Re-encode the printed pages and prune the re-typeset lines
         working-directory: src
-        timeout-minutes: 5
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           before=$(du -sm assets | cut -f1)
           echo "assets before prune: ${before} MB"
-          rm -rf assets/mushaf/pages assets/mushaf/pages_hd
+          python3 tool/shrink_mushaf_pages.py assets/mushaf/pages 90
+          rm -rf assets/mushaf/pages_hd
+          rm -rf assets/mushaf/lines
           rm -f assets/backgrounds/share_bg_*.webp
-          # ممنوع الحذف يكون كسر حاجة: السطور موجودة، والخلفيات الشغالة موجودة.
-          test -d assets/mushaf/lines || { echo "::error::mushaf/lines اتشالت بالغلط"; exit 1; }
+          # ممنوع الحذف يكون كسر حاجة: الصفحات موجودة وعددها ٦٠٤، والخلفيات الشغالة موجودة.
+          n=$(find assets/mushaf/pages -name 'p*.webp' | wc -l)
+          echo "mushaf printed pages: $n"
+          test "$n" -eq 604 || { echo "::error::mushaf/pages فيها $n صفحة بدل ٦٠٤"; exit 1; }
+          test -f assets/backgrounds/share_ayah_light_green.jpg || { echo "::error::خلفيات المشاركة اللي الكود بيطلبها اتشالت"; exit 1; }
           test -f assets/backgrounds/share_ayah_light_green.jpg || { echo "::error::خلفيات المشاركة اللي الكود بيطلبها اتشالت"; exit 1; }
           ls assets/share_themes/0*.jpg | head -3
           after=$(du -sm assets | cut -f1)
           echo "assets after prune: ${after} MB (saved $((before - after)) MB)"
-          echo "mushaf lines files: $(find assets/mushaf/lines -type f | wc -l)"
-          echo "mushaf pages dirs left: $(ls -d assets/mushaf/pages assets/mushaf/pages_hd 2>/dev/null | wc -l)"
-          # pubspec بيسرد المجلدين و٧٦ ملف webp بالاسم — لازم يتنضف معاهم،
+          echo "mushaf lines left: $(find assets/mushaf/lines -type f 2>/dev/null | wc -l)"
+          # pubspec بيسرد مجلد السطور والـ٧٦ ملف webp بالاسم — لازم يتنضف معاهم،
           # وإلا flutter build بيفشل بـ"unable to find directory entry".
           before_pub=$(wc -l < pubspec.yaml)
-          sed -i -e '/assets\/mushaf\/pages\//d' -e '/assets\/mushaf\/pages_hd\//d' -e '/assets\/backgrounds\/share_bg_/d' pubspec.yaml
+          sed -i -e '/assets\/mushaf\/lines\//d' -e '/assets\/mushaf\/pages_hd\//d' -e '/assets\/backgrounds\/share_bg_/d' pubspec.yaml
           echo "pubspec lines before/after: ${before_pub} $(wc -l < pubspec.yaml)"
           echo "pubspec refs to pruned paths: $(grep -c -e 'mushaf/pages' -e 'share_bg_' pubspec.yaml || true)"
 
@@ -756,12 +761,13 @@ jobs:
             if [ "$total" -lt 1000 ] || [ "$fonts" -lt 5 ] || [ "$tafsir" -lt 1 ]; then
               echo "::error::APK missing assets: $APK"; exit 1
             fi
-            # نسخ الصفحات الكاملة اتشالت بقرار: أي وجود ليها = القص ما اشتغلش.
-            if [ "$pages" -ne 0 ]; then
-              echo "::error::$APK still carries $pages full-page mushaf files (pages/pages_hd)"; exit 1
+            # **العقد انقلب** (قرار ١٥ ديسمبر ٧:١٤م): الصفحة المطبوعة هي الرسم،
+            # وصور السطور المعاد ترتيبها اتشالت. أي سطر فاضل = القص ما اشتغلش.
+            if [ "$pages" -lt 604 ]; then
+              echo "::error::$APK carries only $pages printed mushaf pages (expected 604)"; exit 1
             fi
-            if [ "$lines" -lt 9000 ]; then
-              echo "::error::$APK carries only $lines mushaf line files (expected >= 9000)"; exit 1
+            if [ "$lines" -ne 0 ]; then
+              echo "::error::$APK still carries $lines re-typeset line images (lines/)"; exit 1
             fi
             if [ "$sharebg" -ne 0 ]; then
               echo "::error::$APK still carries $sharebg duplicate share_bg_*.webp backgrounds"; exit 1
