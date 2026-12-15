@@ -615,7 +615,12 @@ jobs:
           if [ -n "$BT" ] && [ -x "$BT/apksigner" ]; then APKSIGNER="$BT/apksigner"; fi
           if [ -z "$APKSIGNER" ]; then APKSIGNER=$(command -v apksigner || true); fi
           echo "apksigner: ${APKSIGNER:-none}"
+          # الأبيات اللي اتبنت فعلًا بس. البناء بـ--target-platform android-arm64
+          # مش بينتج x86_64، وكان غيابه بيفشّل فحص التوقيع ويسقّط الرن.
+          CHECKED=0
           for APK in build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/app-x86_64-release.apk; do
+            [ -f "$APK" ] || { echo "skip (not built for this target): $APK"; continue; }
+            CHECKED=$((CHECKED+1))
             echo "=== $APK"
             ls -l "$APK" || continue
             # تشخيص التوقيع: ليه الـAPK بيطلع من غير Signing Block.
@@ -624,7 +629,7 @@ jobs:
             echo "--- META-INF signature entries in the APK:"; python3 -c "import sys,zipfile;print([n for n in zipfile.ZipFile(sys.argv[1]).namelist() if n.startswith('META-INF/')])" "$APK" || echo "META-INF scan failed"
             if [ -n "$APKSIGNER" ]; then
               echo "--- apksigner verify --verbose:"; "$APKSIGNER" verify --verbose "$APK" 2>&1 | head -15 || true
-              "$APKSIGNER" verify --print-certs "$APK" 2>&1 | grep -E 'Signer #1 certificate' || echo "WARN: no signer line"
+              "$APKSIGNER" verify --print-certs "$APK" 2>&1 | grep -E 'Signer #1 certificate (DN|SHA-256 digest)' || echo "WARN: no signer line"
             else
               echo "WARN: apksigner not found"
             fi
@@ -680,8 +685,13 @@ jobs:
           set -euo pipefail
           OUT=build/app/outputs/flutter-apk
           : > apk-sha256.txt
+          # **الأبيات اللي اتبنت فعلًا بس.** البناء بـ--target-platform android-arm64
+          # بينتج arm64 وحده؛ المطالبة بـx86_64 كانت بتسقّط الرن على ABI مش مطلوب
+          # أصلًا — والرسالة كانت بتتقرأ غلط كإن الـAPK ناقص أصول.
+          SEEN=0
           for APK in "$OUT"/app-arm64-v8a-release.apk "$OUT"/app-x86_64-release.apk; do
-            test -f "$APK" || { echo "::error::missing $APK"; ls -l "$OUT"; exit 1; }
+            if [ ! -f "$APK" ]; then echo "skip (not built for this target): $APK"; continue; fi
+            SEEN=$((SEEN+1))
             L="$(basename "$APK").list.txt"
             echo "=== $APK"
             ls -lh "$APK"

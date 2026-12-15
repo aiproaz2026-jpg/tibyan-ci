@@ -12,10 +12,25 @@ def main() -> int:
         print('usage: check_apk_signed.py <apk>')
         return 2
     path = sys.argv[1]
+    # **ممنوع f.read() على الملف كله**: الـAPK بقى ٧٣٦ ميجا، والقراءة الكاملة
+    # كانت بتقتل العملية (MemoryError) قبل ما تطبع أي سطر — والفشل كان بيتقرأ
+    # غلط كإن الـAPK مش متوقّع. بنقرا شرائح وبنوصّل آخر ١٥ بايت بالسطر اللي بعده
+    # عشان العلامة تقدر تقع على حدود الشريحة.
+    magic = b'APK Sig Block 42'
+    total = 0
+    signed = False
     with open(path, 'rb') as f:
-        data = f.read()
-    signed = b'APK Sig Block 42' in data
-    print('signing-block:', 'PRESENT' if signed else 'MISSING', '| bytes:', len(data))
+        tail = b''
+        while True:
+            chunk = f.read(8 << 20)
+            if not chunk:
+                break
+            total += len(chunk)
+            if magic in tail + chunk:
+                signed = True
+                break
+            tail = chunk[-(len(magic) - 1):]
+    print('signing-block:', 'PRESENT' if signed else 'MISSING', '| bytes:', total)
     return 0 if signed else 1
 
 
