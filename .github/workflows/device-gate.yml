@@ -26,6 +26,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+    # **لازم checkout**: الرن الأول مالقاش `.github/scripts/device_gate.sh`
+    # لأن الـjob ماكانش بينزّل الريبو أصلاً (مفيش خطوة checkout).
+    - name: Checkout the workflow repo
+      timeout-minutes: 5
+      uses: actions/checkout@v4
     - name: Download the APK artifact from the build run
       timeout-minutes: 10
       run: |
