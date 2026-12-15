@@ -343,6 +343,30 @@ jobs:
             exit 1
           fi
 
+      # نسخ المصحف المكررة: الرسم كله من صور السطور (`MushafLinePage`).
+      # النسختين الكاملتين (`pages` ٦٠٤ ملف · `pages_hd` ٦٠٤ ملف) مفيش كود
+      # بيقراهم — بوابة `zz_mushaf_unified_source_test` بتفشل لو رجع أي مرجع.
+      # والـ٧٦ WebP في `backgrounds` نسخة تانية من `share_themes/*.jpg` اللي
+      # الكود بيستخدمها، وبرضه صفر مرجع.
+      # الحذف هنا **مش في الشجرة**: الأصول بتيجي من طبقة، والقص بيحصل قبل البناء.
+      - name: Prune the mushaf copies and duplicate backgrounds no code draws
+        working-directory: src
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          before=$(du -sm assets | cut -f1)
+          echo "assets before prune: ${before} MB"
+          rm -rf assets/mushaf/pages assets/mushaf/pages_hd
+          rm -f assets/backgrounds/share_bg_*.webp
+          # ممنوع الحذف يكون كسر حاجة: السطور موجودة، والخلفيات الشغالة موجودة.
+          test -d assets/mushaf/lines || { echo "::error::mushaf/lines اتشالت بالغلط"; exit 1; }
+          test -f assets/backgrounds/share_ayah_light_green.jpg || { echo "::error::خلفيات المشاركة اللي الكود بيطلبها اتشالت"; exit 1; }
+          ls assets/share_themes/0*.jpg | head -3
+          after=$(du -sm assets | cut -f1)
+          echo "assets after prune: ${after} MB (saved $((before - after)) MB)"
+          echo "mushaf lines files: $(find assets/mushaf/lines -type f | wc -l)"
+          echo "mushaf pages dirs left: $(ls -d assets/mushaf/pages assets/mushaf/pages_hd 2>/dev/null | wc -l)"
+
       # لازم نسخة kids_stories.json المعتمدة هي اللي تفوز بعد كل الطبقات.
       # الأيقونات لازم تكون بخلفية شفافة فعلًا بعد كل الطبقات — التحقق من بايتات الألفا نفسها مش من اسم الملف.
       - name: Verify the section icons really have an alpha channel
