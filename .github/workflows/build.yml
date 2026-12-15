@@ -19,6 +19,10 @@ on:
         description: 'Optional SECOND release asset (zip) unpacked AFTER extra_assets_name'
         required: false
         default: ''
+      extra_assets_name_3:
+        description: 'Optional THIRD release asset (zip) unpacked AFTER extra_assets_name_2 (printed mushaf pages layer)'
+        required: false
+        default: ''
       target_platform:
         description: 'value passed to flutter build --target-platform'
         required: false
@@ -68,6 +72,7 @@ jobs:
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
       EXTRA_ASSETS: ${{ inputs.extra_assets_name || 'extra-assets-hadith-isnad-v1.zip' }}
       EXTRA_ASSETS_2: ${{ inputs.extra_assets_name_2 || '' }}
+      EXTRA_ASSETS_3: ${{ inputs.extra_assets_name_3 || '' }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
       HADITH_EXPECTED: ${{ inputs.hadith_expected || '5c379965054d4a45d83798c389a6ac11a1de438a30ff2f3cc9006a22c876ea0e' }}
       HADITH_BOOKS: ${{ inputs.hadith_books || '18' }}
@@ -159,6 +164,23 @@ jobs:
           ls -l extra-assets-2.zip
           unzip -o extra-assets-2.zip -d .
           echo "after second layer: $(find assets -type f | wc -l) files"
+
+      - name: Layer the third extra asset pack on top (printed mushaf pages)
+        working-directory: src
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          if [ -z "${EXTRA_ASSETS_3:-}" ]; then echo "no third extra assets layer requested"; exit 0; fi
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_3}'),''))")
+          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_3} missing on tag ${ASSETS_TAG}"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-3.zip
+          ls -l extra-assets-3.zip
+          unzip -o extra-assets-3.zip -d .
+          n=$(find assets/mushaf/pages -name 'p*.webp' | wc -l)
+          echo "mushaf pages after third layer: $n"
+          test "$n" -eq 604 || { echo "::error::the pages layer left $n printed pages instead of 604"; exit 1; }
+          echo "after third layer: $(find assets -type f | wc -l) files"
 
       - name: بوابة تنظيف نصوص الحديث + جرد الحزمة
         working-directory: src
@@ -357,7 +379,15 @@ jobs:
           set -euo pipefail
           before=$(du -sm assets | cut -f1)
           echo "assets before prune: ${before} MB"
-          python3 tool/shrink_mushaf_pages.py assets/mushaf/pages 90
+          # الطبقة الجديدة (extra-assets-mushaf-pages-v2) بتوصل الصفحات **جاهزة q90**،
+          # وإعادة ترميزها تاني = ترميز lossy على lossy (فقد جودة من غير سبب).
+          # العلامة pages_layer.stamp بتقول إنها جاهزة، فبنقفز إعادة الترميز.
+          if [ -f assets/mushaf/pages_layer.stamp ]; then
+            echo "pages layer is already final: $(cat assets/mushaf/pages_layer.stamp)"
+            python3 -c "import os; r='assets/mushaf/pages'; fs=[f for f in os.listdir(r) if f.endswith('.webp')]; t=sum(os.path.getsize(os.path.join(r,f)) for f in fs); print('pages=%d bytes=%d (%.1fMB) re-encode skipped' % (len(fs), t, t/1048576))"
+          else
+            python3 tool/shrink_mushaf_pages.py assets/mushaf/pages 90
+          fi
           rm -rf assets/mushaf/pages_hd
           rm -rf assets/mushaf/lines
           rm -f assets/backgrounds/share_bg_*.webp
@@ -1321,6 +1351,7 @@ jobs:
 
       - name: Six screenshots (pages 1-3, word highlight, surah list, about)
         if: always()
+        timeout-minutes: 25
         run: |
           set -uo pipefail
           export PATH="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/platform-tools:$PATH"
@@ -1410,6 +1441,18 @@ jobs:
           tapxy 80 487
           sleep 10
           shot shot-24-page3.png
+          # --- صفحة ٧: نفس مسار صفحة ٣، عشان نتأكد إن الصفحات الجديدة بتظهر جوه التطبيق
+          tapxy 270 120
+          sleep 8
+          tapxy 340 487
+          sleep 1
+          adb shell input keyevent 123 || true
+          for k in 1 2 3 4 5 6; do adb shell input keyevent 67 || true; done
+          adb shell input text "7" || true
+          sleep 1
+          tapxy 80 487
+          sleep 10
+          shot shot-31-page7.png
           # --- صفحة ٦٠٤ (آخر صفحة): شريحة «آية …» فوق
           tapxy 270 120
           sleep 8
