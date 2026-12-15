@@ -22,6 +22,10 @@ on:
         description: Optional SECOND release asset
         required: false
         default: extra-assets-hadith-isnad-v1.zip
+      extra_assets_name_3:
+        description: Optional THIRD release asset (mushaf pages)
+        required: false
+        default: ''
       run_reader_device:
         description: true = شغّل جوب المحاكي (اختبار قارئ PDF بالبكسل على جهاز)
         required: false
@@ -37,7 +41,8 @@ jobs:
       FLUTTER_VERSION: '3.50.3'
       ASSETS_TAG: assets-v1
       EXTRA_ASSETS: ${{ github.event_name == 'push' && 'extra-assets-v26.zip' || inputs.extra_assets_name }}
-      EXTRA_ASSETS_2: ${{ github.event_name == 'push' && 'extra-assets-hadith-isnad-v1.zip' || inputs.extra_assets_name_2 }}
+      EXTRA_ASSETS_3: ${{ inputs.extra_assets_name_3 }}
+  EXTRA_ASSETS_2: ${{ github.event_name == 'push' && 'extra-assets-hadith-isnad-v1.zip' || inputs.extra_assets_name_2 }}
       REF: ${{ inputs.ref || 'main' }}
       TEST_PATHS: ${{ inputs.test_paths || 'test' }}
       UPDATE_GOLDENS: ${{ inputs.update_goldens || 'false' }}
@@ -92,6 +97,26 @@ jobs:
       working-directory: src
       run: "set -euo pipefail\nif [ -z \"${EXTRA_ASSETS_2:-}\" ]; then echo \"no second extra assets layer requested\"; exit 0; fi\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\nid=$(python3 -c \"import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_2}'),''))\")\ntest -n \"$id\" || { echo \"::error::asset ${EXTRA_ASSETS_2} missing on tag ${ASSETS_TAG}\"; exit 1; }\ncurl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/octet-stream\" \"$api/releases/assets/$id\" -o extra-assets-2.zip\nunzip -o extra-assets-2.zip -d .\necho \"after second layer: $(find assets -type f | wc -l) files\"\necho \"--- الأصول اللي شاشة الرئيسية بتطلبها، بعد الطبقتين (ls فعلي مش استنتاج):\"\nfor f in taat_256 sadaqat_256 mosques_256 hifz_256 awards_256; do\n  ls -l \"assets/icons/sections/$f.png\" || { echo \"::error::assets/icons/sections/$f.png مش موجود بعد الطبقتين\"; exit 1; }\ndone\nls -l assets/icons/sections/ | head -20\n"
       timeout-minutes: 8
+    - name: Layer the third extra asset pack on top (optional)
+      working-directory: src
+      run: 'set -euo pipefail
+
+        if [ -z "${EXTRA_ASSETS_3}" ]; then echo "no third layer requested"; exit 0; fi
+
+        api="https://api.github.com/repos/${PRIVATE_REPO}"
+
+        id=$(python3 -c "import json;d=json.load(open(''release.json''));print(next((a[''id''] for a in d.get(''assets'',[]) if a[''name'']==''${EXTRA_ASSETS_3}''),''''))")
+
+        test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_3} missing on tag ${ASSETS_TAG}"; exit 1; }
+
+        curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-3.zip
+
+        unzip -o extra-assets-3.zip -d .
+
+        echo "after third layer: $(find assets -type f | wc -l) files"
+
+        '
+      timeout-minutes: 15
     - name: Apply repo overrides over the asset layers
       working-directory: src
       run: "set -euo pipefail\ntest -d assets_override || { echo \"no assets_override directory\"; exit 0; }\nwhile IFS= read -r f; do\n  rel=\"${f#assets_override/}\"\n  mkdir -p \"assets/$(dirname \"$rel\")\"\n  cp -f \"$f\" \"assets/$rel\"\n  echo \"override: assets/$rel <- $f ($(stat -c%s \"assets/$rel\") bytes)\"\ndone < <(find assets_override -type f | sort)\nFSZ=$(stat -c%s assets/fonts/AmiriQuran-Regular.ttf)\necho \"assets/fonts/AmiriQuran-Regular.ttf: $FSZ bytes\"\ntest \"$FSZ\" -eq 136920 || { echo \"::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920\"; exit 1; }\n"
