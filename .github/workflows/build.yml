@@ -1505,6 +1505,23 @@ jobs:
           shot shot-29-about.png
           adb shell pidof "$PKG" > pid-after-shots.txt || true
           ls -l shot-2*.png || true
+          # --- القبلة: المدينة المختارة هي المصدر + لقطتين بينهم ٥ ثواني
+          # (طلب المستخدم ١٦ ديسمبر). الرقم بيتقرا من اللوج (`QIBLA_SRC=city
+          # … bearing=…`) مش من الصورة.
+          adb shell am force-stop "$PKG" || true
+          sleep 2
+          adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
+          sleep 20
+          tapxy 270 846
+          sleep 10
+          adb logcat -c || true
+          tap_text "القبلة" || true
+          sleep 12
+          shot shot-qibla-1.png
+          adb logcat -d | grep -aE 'QIBLA' | tail -20 || true
+          sleep 5
+          shot shot-qibla-2.png
+          adb logcat -d | grep -aE 'QIBLA' | tail -20 || true
 
       - name: Chapter index — text-driven taps (no guessed coordinates)
         # إثبات على الجهاز: فهرس الأبواب لكتاب طويل **مش من التسعة**، والتنقل
