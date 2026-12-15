@@ -1,0 +1,82 @@
+name: device gate
+# **بوابة الجهاز:** مفيش تسليم قبل تشغيل الـAPK على إيميوليتور بإذن موقع حقيقي
+# وموقع الجيزة. التستات الويدجت أثبتت إنها مش كفاية — شاشتين طلعوا مكسورين على
+# جهاز المستخدم في نفس اليوم (المشاركة · المصحف).
+#
+# المدخلات:
+#   apk_run_id: رقم رن البناء اللي فيه أرتيفاكت الـAPK
+#   apk_artifact: اسم الأرتيفاكت (افتراضي apk-arm64)
+on:
+  workflow_dispatch:
+    inputs:
+      apk_run_id:
+        description: 'run id للبناء اللي فيه الـAPK'
+        required: true
+      apk_artifact:
+        description: 'اسم أرتيفاكت الـAPK'
+        required: false
+        default: 'apk-arm64'
+permissions:
+  actions: read
+  contents: read
+env:
+  GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - name: Download the APK artifact from the build run
+      timeout-minutes: 10
+      run: |
+        set -euo pipefail
+        api="https://api.github.com/repos/${{ github.repository }}"
+        id=$(curl -sSL -H "Authorization: Bearer $GH_TOKEN" \
+          "$api/actions/runs/${{ inputs.apk_run_id }}/artifacts" \
+          | python3 -c "import json,sys;d=json.load(sys.stdin);print(next((a['id'] for a in d.get('artifacts',[]) if a['name']=='${{ inputs.apk_artifact }}'),''))")
+        test -n "$id" || { echo "::error::artifact ${{ inputs.apk_artifact }} مش موجود في الرن"; exit 1; }
+        curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+          "$api/actions/artifacts/$id/zip" -o apk.zip
+        unzip -o apk.zip -d apk
+        APK=$(find apk -name '*.apk' | head -1)
+        test -n "$APK" || { echo "::error::مفيش APK في الأرتيفاكت"; exit 1; }
+        echo "APK=$APK" >> "$GITHUB_ENV"
+        ls -l "$APK"
+        unzip -l "$APK" | awk '/mushaf\/pages\//{p++} /mushaf\/lines\//{l++} END{printf "PAGES=%d LINES=%d\n", p, l}'
+    - name: Run the app on an emulator with a real location
+      timeout-minutes: 30
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        arch: x86_64
+        profile: pixel_5
+        disable-animations: true
+        script: |
+          set -euo pipefail
+          adb install -r "$APK"
+          PKG=$(aapt dump badging "$APK" 2>/dev/null | sed -n "s/package: name='\([^']*\)'.*/\1/p" || true)
+          PKG=${PKG:-com.example.nibras}
+          echo "PKG=$PKG"
+          adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION || true
+          adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION || true
+          # **موقع الجيزة الحقيقي** — مش 0,0 ومش موقع افتراضي.
+          adb emu geo fix 31.2089 30.0131
+          adb shell settings put secure location_mode 3 || true
+          adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
+          sleep 25
+          mkdir -p shots
+          adb exec-out screencap -p > shots/01_launch.png
+          # صفر استثناءات: أي crash في اللوج يفشل الرن
+          adb logcat -d > logcat.txt || true
+          if grep -qE "FATAL EXCEPTION|AndroidRuntime: Process: $PKG" logcat.txt; then
+            echo "::error::التطبيق كراش على الجهاز"; grep -A 15 "FATAL EXCEPTION" logcat.txt | head -40; exit 1
+          fi
+          echo "GATE_LAUNCH ok"
+    - name: Upload the device screenshots
+      if: always()
+      timeout-minutes: 5
+      uses: actions/upload-artifact@v4
+      with:
+        name: device-shots
+        path: shots/*.png
+        if-no-files-found: warn
