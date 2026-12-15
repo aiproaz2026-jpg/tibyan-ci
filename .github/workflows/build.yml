@@ -634,10 +634,20 @@ jobs:
               echo "WARN: apksigner not found"
             fi
             # فحص مستقل مش معتمد على apksigner: وجود APK Signing Block (v2/v3).
-            python3 "$GITHUB_WORKSPACE/tools/check_apk_signed.py" "$APK" || {
-              echo "::error::$APK has no APK Signing Block — the delivery APK is not signed"; exit 1; }
+            # **مكتوب هنا مش في ملف**: `tools/check_apk_signed.py` مش موجود على
+            # الرنر أصلًا (الـworkspace فيه `src` بس)، فالسكربت كان بيرجع
+            # «No such file or directory» والرسالة كانت بتتقرأ غلط كإن الـAPK
+            # مش متوقّع — وده اللي ضيّع ليلة كاملة.
+            # الفحص من الـEOCD: البلوك بيقعد قبل الـcentral directory بالظبط،
+            # وآخر ١٦ بايت منه هي العلامة. قراءة ثابتة مهما كبر الملف.
+            if ! python3 -c "import struct,sys;f=open(sys.argv[1],'rb');f.seek(0,2);n=f.tell();f.seek(n-65536);t=f.read();e=t.rfind(b'PK\x05\x06');cd=struct.unpack('<I',t[e+16:e+20])[0];f.seek(cd-16);ok=f.read(16)==b'APK Sig Block 42';print('signing-block:','PRESENT' if ok else 'MISSING','| bytes:',n);sys.exit(0 if ok else 1)" "$APK"
+            then
+              echo "::error::$APK has no APK Signing Block — the delivery APK is not signed"; exit 1
+            fi
           done | tee "$GITHUB_WORKSPACE/apk-signer.txt"
-          exit 0
+          # **مفيش `exit 0` هنا.** كان بيبلع فشل الفحص (pipefail مع exit جوه
+          # subshell)، فالخطوة كانت بتعدّي وهي فاشلة.
+          test "$CHECKED" -gt 0 || { echo "::error::no APK was built for this target"; exit 1; }
 
       # share_plus's FileProvider has to be in the manifest the APK ships with,
       # otherwise sharing an image crashes on a real device and nowhere else.
