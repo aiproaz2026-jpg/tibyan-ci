@@ -41,8 +41,8 @@ jobs:
       FLUTTER_VERSION: '3.50.3'
       ASSETS_TAG: assets-v1
       EXTRA_ASSETS: ${{ github.event_name == 'push' && 'extra-assets-v26.zip' || inputs.extra_assets_name }}
-      EXTRA_ASSETS_3: ${{ inputs.extra_assets_name_3 }}
-  EXTRA_ASSETS_2: ${{ github.event_name == 'push' && 'extra-assets-hadith-isnad-v1.zip' || inputs.extra_assets_name_2 }}
+      EXTRA_ASSETS_2: ${{ github.event_name == 'push' && 'extra-assets-hadith-isnad-v1.zip' || inputs.extra_assets_name_2 }}
+      EXTRA_ASSETS_3: ${{ github.event_name == 'push' && '' || inputs.extra_assets_name_3 }}
       REF: ${{ inputs.ref || 'main' }}
       TEST_PATHS: ${{ inputs.test_paths || 'test' }}
       UPDATE_GOLDENS: ${{ inputs.update_goldens || 'false' }}
