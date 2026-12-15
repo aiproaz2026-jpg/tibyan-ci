@@ -740,7 +740,11 @@ jobs:
             ls -lh "$APK"
             unzip -l "$APK" > "$L"
             total=$(grep -c 'assets/flutter_assets/assets/' "$L" || true)
-            pages=$(grep -c 'assets/flutter_assets/assets/mushaf/pages/' "$L" || true)
+            # **العقد الجديد (توحيد ٤:١٥م):** الرسم كله من صور السطور، فنسخ
+            # الصفحات الكاملة لازم تكون **صفر** والسطور موجودة.
+            pages=$(grep -cE 'assets/flutter_assets/assets/mushaf/pages/|assets/flutter_assets/assets/mushaf/pages_hd/' "$L" || true)
+            lines=$(grep -c 'assets/flutter_assets/assets/mushaf/lines/' "$L" || true)
+            sharebg=$(grep -c 'assets/flutter_assets/assets/backgrounds/share_bg_' "$L" || true)
             mushaf=$(grep -c mushaf "$L" || true)
             fonts=$(grep -c 'assets/flutter_assets/assets/fonts/' "$L" || true)
             tafsir=$(grep -c 'assets/flutter_assets/assets/tafsir/' "$L" || true)
@@ -748,9 +752,19 @@ jobs:
             manif=$(grep -c 'assets/data/mushaf_page_fit.json' "$L" || true)
             hadith=$(grep -cE 'assets/flutter_assets/assets/hadith/|nebras_tafsir_hadith_search/assets/' "$L" || true)
             BYTES=$(stat -c%s "$APK")
-            echo "asset files: $total (mushaf-refs $mushaf / pages $pages / fonts $fonts / tafsir $tafsir / hadith-assets $hadith / res-raw-azan $raw / page-fit-manifest $manif)"
-            if [ "$total" -lt 1000 ] || [ "$pages" -lt 100 ] || [ "$fonts" -lt 5 ] || [ "$tafsir" -lt 1 ]; then
+            echo "asset files: $total (mushaf-refs $mushaf / pages $pages / lines $lines / share-bg $sharebg / fonts $fonts / tafsir $tafsir / hadith-assets $hadith / res-raw-azan $raw / page-fit-manifest $manif)"
+            if [ "$total" -lt 1000 ] || [ "$fonts" -lt 5 ] || [ "$tafsir" -lt 1 ]; then
               echo "::error::APK missing assets: $APK"; exit 1
+            fi
+            # نسخ الصفحات الكاملة اتشالت بقرار: أي وجود ليها = القص ما اشتغلش.
+            if [ "$pages" -ne 0 ]; then
+              echo "::error::$APK still carries $pages full-page mushaf files (pages/pages_hd)"; exit 1
+            fi
+            if [ "$lines" -lt 9000 ]; then
+              echo "::error::$APK carries only $lines mushaf line files (expected >= 9000)"; exit 1
+            fi
+            if [ "$sharebg" -ne 0 ]; then
+              echo "::error::$APK still carries $sharebg duplicate share_bg_*.webp backgrounds"; exit 1
             fi
             if [ "$hadith" -lt 1 ]; then
               echo "::error::$APK carries no hadith assets"; exit 1
