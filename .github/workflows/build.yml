@@ -1443,18 +1443,28 @@ jobs:
           tapxy 80 487
           sleep 10
           shot shot-24-page3.png
-          # --- صفحة ٧: **سحب على الـPageView** مع تحقق من الشاشة نفسها.
-          # المسار القديم (شيت + خانة رقم) ماوصّلش للصفحة: كل اللقطات طلعت
-          # صفحة ١. هنا بنسحب وبنقرا نصوص الشاشة بعد كل سحبة لحد ما نلاقي
-          # آية صفحة ٧ (٢:٣٨).
+          # --- صفحة ٧: من الرئيسية → تبويب «المصحف» → سحب على الـPageView.
+          # (الرن اللي فات: التطبيق فتح على الرئيسية، فالسحب ماعملش حاجة واللقطة
+          # طلعت الرئيسية — والتحقق من النصوص اتمسك بآية اليوم. بنتحقق إننا في
+          # المصحف الأول: مفيش «آية اليوم» في الشاشة.)
           adb shell am force-stop "$PKG" || true
           sleep 2
           adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
           sleep 20
-          tapxy 270 846
-          sleep 10
-          # المقاس مثبّت فوق في نفس الخطوة: `adb shell wm size 540x960`.
-          # (القراءة من `wm size` كسرت الحساب: المخرَج سطرين بـ\r.)
+          dump_ui() { adb shell uiautomator dump /sdcard/ui7.xml >/dev/null 2>&1 || true; adb pull /sdcard/ui7.xml /tmp/ui7.xml >/dev/null 2>&1 || true; python3 -c "import re;x=open('/tmp/ui7.xml',encoding='utf-8').read();print(' | '.join(sorted({v.strip() for v in re.findall(r'(?:text|content-desc)=\"([^\"]+)\"',x) if v.strip()})))" 2>/dev/null || true; }
+          # تبويب المصحف في الشريط السفلي.
+          tapxy 320 880
+          sleep 12
+          ON_MUSHAF=0
+          for i in 1 2 3; do
+            TXT=$(dump_ui); echo "screen $i -> $TXT"
+            if printf '%s' "$TXT" | grep -q 'المصحف' && ! printf '%s' "$TXT" | grep -q 'آية اليوم'; then ON_MUSHAF=1; break; fi
+            tapxy 270 846   # زرار الدخول كضيف لو ظهر
+            sleep 6
+            tapxy 320 880
+            sleep 10
+          done
+          test "$ON_MUSHAF" -eq 1 || echo "::warning::مش واضح إننا في شاشة المصحف — اللقطة هي الدليل"
           SW=540; SH=960
           X1=$((SW * 85 / 100)); X0=$((SW * 15 / 100)); Y=$((SH * 55 / 100))
           echo "swipe geometry: ${SW}x${SH} from $X1 to $X0 at y=$Y"
@@ -1462,13 +1472,10 @@ jobs:
           for i in $(seq 1 12); do
             adb shell input swipe "$X1" "$Y" "$X0" "$Y" 260 || true
             sleep 3
-            adb shell uiautomator dump /sdcard/ui7.xml >/dev/null 2>&1 || true
-            adb pull /sdcard/ui7.xml /tmp/ui7.xml >/dev/null 2>&1 || true
-            TXT=$(python3 -c "import re,sys;x=open('/tmp/ui7.xml',encoding='utf-8').read();print(' | '.join(sorted({v.strip() for v in re.findall(r'(?:text|content-desc)=\"([^\"]+)\"',x) if v.strip()})))" 2>/dev/null || true)
-            echo "swipe $i -> $TXT"
-            if printf '%s' "$TXT" | grep -qE '٢:٣٨|2:38'; then FOUND=1; echo "PAGE7_OK after $i swipes"; break; fi
+            TXT=$(dump_ui); echo "swipe $i -> $TXT"
+            if printf '%s' "$TXT" | grep -qE '٢:٣٨|2:38' && ! printf '%s' "$TXT" | grep -q 'آية اليوم'; then FOUND=1; echo "PAGE7_OK after $i swipes"; break; fi
           done
-          test "$FOUND" -eq 1 || echo "::warning::مش لاقي ٢:٣٨ في نصوص الشاشة بعد السحب — اللقطة هي الدليل"
+          test "$FOUND" -eq 1 || echo "::warning::مش لاقي ٢:٣٨ في شاشة المصحف بعد السحب — اللقطة هي الدليل"
           sleep 3
           shot shot-31-page7.png
           # --- صفحة ٦٠٤ (آخر صفحة): شريحة «آية …» فوق
