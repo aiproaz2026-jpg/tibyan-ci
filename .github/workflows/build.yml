@@ -1509,14 +1509,35 @@ jobs:
           # (طلب المستخدم ١٦ ديسمبر). الرقم بيتقرا من اللوج (`QIBLA_SRC=city
           # … bearing=…`) مش من الصورة.
           adb shell am force-stop "$PKG" || true
-          sleep 2
+          sleep 3
           adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
-          sleep 20
-          tapxy 270 846
-          sleep 10
+          # التطبيق على الإيميوليتور بياخد وقت لحد أول إطار — بنستنى إن الشاشة
+          # بقت بتاعته فعلًا قبل أي لمسة (المحاولة اللي فاتت لمست الـlauncher).
+          for i in $(seq 1 15); do
+            sleep 4
+            if adb shell dumpsys window 2>/dev/null | grep -q "mCurrentFocus.*$PKG"; then
+              echo "[$(date -u +%H:%M:%S)] app focused after $((i*4))s"
+              break
+            fi
+          done
+          shot shot-qibla-0-launch.png
           adb logcat -c || true
-          tap_text "القبلة" || true
+          tapxy 270 846
           sleep 12
+          dump_ui
+          # القبلة من المدينة: لازم مدينة محفوظة. الرئيسية بتقول «حدّد موقعك»
+          # لما مفيش مدينة — بنختارها من الشاشة قبل اللقطتين.
+          tap_text "حدّد موقعك" || true
+          sleep 8
+          dump_ui
+          tap_text "الجيزة" || tap_text "القاهرة" || true
+          sleep 8
+          dump_ui
+          tap_text "حفظ" "تم" "موافق" || true
+          sleep 6
+          tap_text "القبلة" || true
+          sleep 14
+          dump_ui
           shot shot-qibla-1.png
           adb logcat -d | grep -aE 'QIBLA' | tail -20 || true
           sleep 5
