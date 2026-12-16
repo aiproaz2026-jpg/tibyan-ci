@@ -1481,6 +1481,14 @@ jobs:
           adb shell wm size 1080x2400 || true
           adb shell wm density 480 || true
           sleep 5
+          # **المقاس لازم يكون مطبّق فعلًا** — الرن اللي فات اللقطة طلعت
+          # ٨١٠×١٦٢٠ والخطوة قالت success.
+          WMSIZE=$(adb shell wm size | tr -d '\r')
+          echo "WM_SIZE=$WMSIZE"
+          case "$WMSIZE" in
+            *1080x2400*) : ;;
+            *) echo "::error::wm size مش 1080x2400 ($WMSIZE)"; exit 1 ;;
+          esac
           ( timeout 600 flutter test integration_test/notif_proof_test.dart -d emulator-5554 --reporter expanded > ../notif.log 2>&1 & ) || true
           # نسيب التست ينشر الإشعارات (بناء + تثبيت بياخد وقت).
           sleep 150
@@ -1528,6 +1536,15 @@ jobs:
             exit 1
           fi
           grep -q "AUDIT total_tapped=" ../audit.log || { echo "::error::الفحص ماسابش سطر AUDIT total — مفيش نتيجة"; exit 1; }
+          # **صفر بايت = فشل، مش نجاح** (قاعدة الأب ١٢:٤٦).
+          BAD=0
+          for f in ../shot_*.png ../home.png ../notif_shade.png; do
+            [ -e "$f" ] || continue
+            SZ=$(stat -c%s "$f")
+            echo "SIZE $f $SZ"
+            if [ "$SZ" -eq 0 ]; then echo "::error::$f صفر بايت"; BAD=$((BAD+1)); fi
+          done
+          [ "$BAD" -eq 0 ] || exit 1
 
       - name: Upload the gate log
         if: always()
