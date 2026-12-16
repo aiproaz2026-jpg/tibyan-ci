@@ -1302,6 +1302,24 @@ jobs:
           done
           test -f assets/data/quran.json || { echo "::error::assets/data/quran.json is missing"; exit 1; }
 
+      - name: Apply repo overrides over the asset layers
+        # **دي مصدر الخطوط:** `assets_override/fonts/AmiriQuran-Regular.ttf`
+        # هو اللي بيتنسخ على `assets/fonts/` — مش موجود في الشجرة ولا في طبقات
+        # الأصول. من غير الخطوة دي الـ`flutter test` بيفشل قبل أي تست.
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -d assets_override || { echo "::error::assets_override is not in the source tree"; exit 1; }
+          while IFS= read -r f; do
+            rel="${f#assets_override/}"
+            mkdir -p "assets/$(dirname "$rel")"
+            cp -f "$f" "assets/$rel"
+          done < <(find assets_override -type f | sort)
+          echo "assets files after overrides: $(find assets -type f | wc -l)"
+          FSZ=$(stat -c%s assets/fonts/AmiriQuran-Regular.ttf)
+          echo "assets/fonts/AmiriQuran-Regular.ttf: $FSZ bytes"
+          test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
+
       - name: Let the code tree win over the asset layers
         # من غير الخطوة دي `assets/fonts/AmiriQuran-Regular.ttf` بيبقى ناقص
         # (الملفات دي جوه الشجرة نفسها مش في طبقات الأصول)، والـ`flutter test`
