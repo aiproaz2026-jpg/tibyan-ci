@@ -81,6 +81,7 @@ jobs:
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
       - name: Record the private source commit being built
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           # -L: المستودع الخاص اتنقل (aiproaz2026-jpg → hazzaalblushi95) وواجهة
@@ -101,6 +102,7 @@ jobs:
           PY
 
       - name: Pull the private source tree
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo "::error::PRIVATE_REPO_TOKEN secret is not set"; exit 1; }
@@ -115,6 +117,7 @@ jobs:
           echo "asset files carried by the source tree: $(wc -l < "$GITHUB_WORKSPACE/assets-from-repo.txt")"
 
       - name: Pull the private build assets
+        timeout-minutes: 20
         working-directory: src
         run: |
           set -euo pipefail
@@ -132,6 +135,7 @@ jobs:
           du -sh assets
 
       - name: Layer extra assets on top (optional)
+        timeout-minutes: 20
         working-directory: src
         run: |
           set -euo pipefail
@@ -239,6 +243,7 @@ jobs:
       # طبقة tibyan-assets.tar.gz نسخة ناقصة (١٩٧١ بايت) والكامل ٢٦٨٤٢ بايت،
       # والباتشات مش بتحمل أصول. فبينسخ من assets_override/ بعد الطبقات كلها.
       - name: Apply repo overrides over the asset layers
+        timeout-minutes: 10
         working-directory: src
         run: |
           set -euo pipefail
@@ -287,6 +292,7 @@ jobs:
       # «المصحف النقي» موجود، ومفيش «نبراس» في أي نص ظاهر، والصوت بيرجّع فشل.
       # بتتطبع في اللوج كل بناء عشان أي حد يشوف إن الزيب الصح هو اللي اتبنى.
       - name: Verify the merged code markers
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -348,6 +354,7 @@ jobs:
       # اللي الكود نفسه بيشحنها (لوجو تبيان، أسباب النزول، بيانات القراءات، خطوط
       # kfgqpc) لازم تفضل نسخته، فبنعيد فك أصول الشجرة فوق الطبقات بعد ما خلصوا.
       - name: Let the code tree win over the asset layers
+        timeout-minutes: 10
         working-directory: src
         run: |
           set -euo pipefail
@@ -411,6 +418,7 @@ jobs:
       # لازم نسخة kids_stories.json المعتمدة هي اللي تفوز بعد كل الطبقات.
       # الأيقونات لازم تكون بخلفية شفافة فعلًا بعد كل الطبقات — التحقق من بايتات الألفا نفسها مش من اسم الملف.
       - name: Verify the section icons really have an alpha channel
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -448,6 +456,7 @@ jobs:
       # الفهرس بيتبنى من الأصول اللي في الطبقة نفسها، فمستحيل يتباعد عن الحزمة.
       # (زيب الكود مابيبعتش ths.index.gz، فالبناء هو اللي بيعمله.)
       - name: Build the search index from the shipped assets
+        timeout-minutes: 20
         working-directory: src
         run: |
           set -euo pipefail
@@ -463,6 +472,7 @@ jobs:
           ls -l packages/nebras_tafsir_hadith_search/assets/index/
 
       - name: Verify the rebuilt index matches the pack it was built from
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -499,12 +509,14 @@ jobs:
           PY
 
       - name: Java 17
+        timeout-minutes: 15
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Flutter ${{ env.FLUTTER_VERSION }}
+        timeout-minutes: 15
         uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -525,6 +537,7 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
       - name: Gradle memory for CI
+        timeout-minutes: 15
         working-directory: src
         run: |
           python3 - <<'PY'
@@ -539,6 +552,7 @@ jobs:
           PY
 
       - name: Signing setup
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -554,6 +568,7 @@ jobs:
       # مسجّل في Firebase وفي قيد مفتاح الـAPI، وإلا تسجيل الدخول بجوجل بيرجع
       # DEVELOPER_ERROR قبل ما يسأل عن الحساب أصلًا.
       - name: Print the signing certificate fingerprints
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -565,11 +580,13 @@ jobs:
             | tee "$GITHUB_WORKSPACE/signing-fingerprints.txt"
 
       - name: Dependencies
+        timeout-minutes: 25
         working-directory: src
         run: flutter pub get
 
       # إصدار التطبيق بيتقرا من pubspec وبيتبعت للكود بـ--dart-define.
       - name: Read APP_VERSION from pubspec
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -609,6 +626,7 @@ jobs:
           echo "analyze ok (lib + packages + integration_test, errors=0)"
 
       - name: Verify the package assets are present
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -619,6 +637,7 @@ jobs:
       # المانيڤست ده هو اللي بيكبّر صفحة ١؛ من غيره كل الصفحات بتقع على 1.0
       # وصفحة ١ تطلع فاضية من غير أي فشل في أي اختبار.
       - name: Verify the mushaf page-fit manifest is present
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -630,11 +649,13 @@ jobs:
       # بوابة التيستات: القايمة المحددة بس هي اللي بتوقف البناء.
       # بوابة مفاتيح المصادر — قبل أي بناء APK.
       - name: Verify every story source key resolves
+        timeout-minutes: 15
         working-directory: src
         run: |
           python3 tools/verify_story_sources.py .
 
       - name: Test gate (blocking)
+        timeout-minutes: 45
         continue-on-error: ${{ inputs.gate_mode == 'report' }}
         working-directory: src
         run: |
@@ -663,6 +684,7 @@ jobs:
       # رندر إثبات إصلاح الخط (اقتباس القصة + نص الإشعار). مش بوابة: الصور
       # بتترفع كـartifact وخلاص، والبوابة الحقيقية هي Test gate.
       - name: Font-fix renders (proof images)
+        timeout-minutes: 30
         continue-on-error: true
         working-directory: src
         run: |
@@ -671,6 +693,7 @@ jobs:
           ls -l "$GITHUB_WORKSPACE/proof" || true
 
       - name: Upload font-fix renders
+        timeout-minutes: 30
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -682,6 +705,7 @@ jobs:
           retention-days: 30
 
       - name: Build release APKs, one file per ABI (arm64 = delivery, x64 = emulator only)
+        timeout-minutes: 60
         working-directory: src
         env:
           GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=3000
@@ -700,6 +724,7 @@ jobs:
       # بصمة الـAPK نفسه: المصدر الحقيقي اللي جوجل بيقارن بيه، محسوبة من الملف
       # اللي هيتسلّم مش من الشجرة.
       - name: Print the APK signing certificate (authoritative)
+        timeout-minutes: 15
         continue-on-error: true
         working-directory: src
         run: |
@@ -752,6 +777,7 @@ jobs:
       # share_plus's FileProvider has to be in the manifest the APK ships with,
       # otherwise sharing an image crashes on a real device and nowhere else.
       - name: The share_plus provider in the merged manifest
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -790,6 +816,7 @@ jobs:
           PY
 
       - name: Check each APK carries its assets
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -851,6 +878,7 @@ jobs:
       # من طبقة أصول فوق الشجرة، فالحكم من الـAPK مش من git — مسار موجود في
       # الشجرة ومش في الـAPK معناه قسم فاضي في إيد المستخدم.
       - name: Every constant asset path the code reads exists in the APK
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -897,6 +925,7 @@ jobs:
       # فوق بتتخطاه. البوابة دي بتقارن الـAPK بمانيفست المكتبة نفسه: كل كتاب
       # لازم يكون له غلاف نهار وليل **جوه الـAPK**.
       - name: Library covers — every book has a day and a night cover in the APK
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -928,6 +957,7 @@ jobs:
       # موجود في الشجرة والبوابة بتعدّه — لكن Flutter مابيحطش حاجة مش معلنة،
       # فالمستخدم بيلاقي القسم ناقص. الخطوة دي بتقارن المعلن باللي دخل فعلًا.
       - name: Every declared asset is actually inside the APK
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -977,6 +1007,7 @@ jobs:
           PYCODE
 
       - name: Emit a per-APK asset inventory and hadith hashes
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -1041,6 +1072,7 @@ jobs:
       # الأصول المندمجة: اللوجو الصح، أسباب النزول بعدد مدخلاتها، بيانات القراءات،
       # وخطوط kfgqpc — كلها بتتحقق من جوّه الـAPK نفسه، مش من الشجرة.
       - name: Verify the merged assets inside the APK
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -1105,6 +1137,7 @@ jobs:
       # البصمة المركّبة الواحدة اتقرر عدم الاعتماد عليها: ١٥ هاش مطابق للمانيفست
       # دليل أقوى وأقبل للإثبات من رقم مركّب يعتمد على ترتيب وفاصل.
       - name: hadith-pack (v15 markers and per-book hashes from the APK)
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -1182,6 +1215,7 @@ jobs:
       # بعد ما اتتبعت في الريبو. مصدرين لملف واحد هو نفس الفئة اللي ضيّعت صور قبل كده،
       # فالبوابة دي بتتحقق منهم بالحجم والهاش في الشجرة وجوه الـAPK.
       - name: Verify the shared data files (positions, ayah map, juz table)
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -1227,6 +1261,7 @@ jobs:
       # الحقيقي هو جدول الموارد مش مسار الملف جوه الزيب: AGP بيقصّر مسارات res
       # في الإصدارات release، فالمسار ممكن يبقى res/xx.mp3 والاسم يفضل raw/azan.
       - name: Verify the delivery APK carries the azan raw resource
+        timeout-minutes: 15
         working-directory: src
         run: |
           set -euo pipefail
@@ -1251,6 +1286,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 10
         with:
           name: nibras-release
           path: |
@@ -1265,6 +1301,7 @@ jobs:
           retention-days: 30
 
       - name: Full test suite (informational, only when run_full_suite=true)
+        timeout-minutes: 60
         if: ${{ inputs.run_full_suite == 'true' }}
         working-directory: src
         continue-on-error: true
@@ -1294,6 +1331,7 @@ jobs:
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
       - name: Pull the private source tree
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo "::error::PRIVATE_REPO_TOKEN secret is not set"; exit 1; }
@@ -1304,6 +1342,7 @@ jobs:
           test -f src/integration_test/gate_test.dart || { echo "::error::integration_test/gate_test.dart is not in the source tree"; exit 1; }
 
       - name: Pull the private build assets
+        timeout-minutes: 20
         working-directory: src
         run: |
           set -euo pipefail
@@ -1335,6 +1374,7 @@ jobs:
           test -f assets/data/quran.json || { echo "::error::assets/data/quran.json is missing"; exit 1; }
 
       - name: Apply repo overrides over the asset layers
+        timeout-minutes: 10
         # **دي مصدر الخطوط:** `assets_override/fonts/AmiriQuran-Regular.ttf`
         # هو اللي بيتنسخ على `assets/fonts/` — مش موجود في الشجرة ولا في طبقات
         # الأصول. من غير الخطوة دي الـ`flutter test` بيفشل قبل أي تست.
@@ -1353,6 +1393,7 @@ jobs:
           test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
 
       - name: Let the code tree win over the asset layers
+        timeout-minutes: 10
         # من غير الخطوة دي `assets/fonts/AmiriQuran-Regular.ttf` بيبقى ناقص
         # (الملفات دي جوه الشجرة نفسها مش في طبقات الأصول)، والـ`flutter test`
         # بيفشل بـ"unable to locate asset entry in pubspec.yaml" قبل أي تست.
@@ -1369,11 +1410,13 @@ jobs:
           test -f assets/data/quran.json || { echo "::error::quran.json is missing after the re-apply"; exit 1; }
 
       - uses: actions/setup-java@v4
+        timeout-minutes: 10
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Flutter ${{ env.FLUTTER_VERSION }}
+        timeout-minutes: 15
         uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -1573,8 +1616,7 @@ jobs:
           # كانت تعدّي واللقطات فاضية. (صفر بايت = فشل، مش نجاح.)
           for pair in home:الرئيسية mushaf:المصحف mishkat:المشكاة qibla:القبلة settings:الإعدادات library:المكتبة; do
             en="${pair%%:*}"; ar="${pair#*:}"
-            # `exec-out` مش `shell`: `adb shell` بيعمل 
- translation على
+            # `exec-out` مش `shell`: `adb shell` بيعمل  translation على
             # الباينري، والست لقطات كانت بتوصل **صفر بايت** بينما التست نفسه
             # سجّل `bytes=322052`.
             adb exec-out run-as com.tibyan.app cat "code_cache/shot_${en}.png" > "../shot_${en}.png" 2>/dev/null || true
@@ -1633,10 +1675,12 @@ jobs:
       RECORD_SECONDS: ${{ inputs.record_seconds || '30' }}
     steps:
       - uses: actions/download-artifact@v4
+        timeout-minutes: 10
         with:
           name: nibras-release
 
       - name: Boot emulator at 540x960, install, launch, record
+        timeout-minutes: 25
         run: |
           set -euo pipefail
           FOUND=$(find "$PWD" -name 'app-x86_64-release.apk' -type f | head -1)
@@ -2077,6 +2121,7 @@ jobs:
           adb logcat -d | grep -aE 'QIBLA' | tail -20 || true
 
       - name: (مش بوابة) Chapter index — محاولة دوس بالنص، مابتُحتسبش كفحص
+        timeout-minutes: 20
         # إثبات على الجهاز: فهرس الأبواب لكتاب طويل **مش من التسعة**، والتنقل
         # باب ← صفحة ← رجوع، وإن كتاب مالوش تقسيم بيفتح من غير ما يقع.
         # اللمسات بالنص من `uiautomator dump`، مش بإحداثيات مخمّنة.
@@ -2146,6 +2191,7 @@ jobs:
           echo "INDEX-SMOKE OK"
 
       - name: Upload the chapter-index evidence
+        timeout-minutes: 10
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -2156,6 +2202,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload evidence
+        timeout-minutes: 10
         if: always()
         uses: actions/upload-artifact@v4
         with:
