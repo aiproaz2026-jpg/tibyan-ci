@@ -1269,7 +1269,7 @@ jobs:
   # شاشة القبلة مالهاش شريط تنقّل، فتلات دوسات ورا بعض ما غيّروش الشاشة.
   device-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       SOURCE_REF: ${{ inputs.source_ref || 'main' }}
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
@@ -1466,6 +1466,51 @@ jobs:
           ls -la home.png 2>/dev/null || true
           ls -la status_bar.png notif.txt 2>/dev/null || true
 
+      - name: إثبات إشعار صلاة حقيقي + لقطة شريط الإشعارات ١٠٨٠×٢٤٠٠
+        if: always()
+        timeout-minutes: 20
+        working-directory: src
+        run: |
+          set -uo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          # **١٠٨٠×٢٤٠٠ بالظبط**: المقاس الفيزيائي ١٠٨٠×٢٤٠٠ والكثافة ١٦٠
+          # (dpr = ١)، فاللقطة بتيجي بالمقاس ده من غير أي تصغير.
+          adb shell wm size 1080x2400 || true
+          adb shell wm density 160 || true
+          sleep 5
+          ( timeout 600 flutter test integration_test/notif_proof_test.dart -d emulator-5554 --reporter expanded > ../notif.log 2>&1 & ) || true
+          # نسيب التست ينشر الإشعارات (بناء + تثبيت بياخد وقت).
+          sleep 150
+          adb shell cmd statusbar expand-notifications || true
+          sleep 4
+          adb exec-out screencap -p > ../notif_shade.png || true
+          ls -la ../notif_shade.png || true
+          grep -E "NOTIF " ../notif.log | head -10 || true
+          adb shell wm size reset || true
+          adb shell wm density reset || true
+
+      - name: الفحص الشامل — كل عنصر تفاعلي في كل تبويب
+        if: always()
+        timeout-minutes: 35
+        working-directory: src
+        run: |
+          set -uo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          adb shell wm size 1080x2400 || true
+          adb shell wm density 160 || true
+          timeout 1500 flutter test integration_test/audit_all_test.dart -d emulator-5554 --reporter expanded > ../audit.log 2>&1 || true
+          grep -E "PRESS |AUDIT " ../audit.log | head -400 || true
+          echo "--- ملخص"
+          grep -E "^AUDIT (screen|total)" ../audit.log || echo "AUDIT_NO_LINES"
+          for n in الرئيسية المصحف المشكاة القبلة الإعدادات المكتبة; do
+            adb shell run-as com.tibyan.app cat "cache/shot_${n}.png" > "../shot_${n}.png" 2>/dev/null || true
+          done
+          ls -la ../shot_*.png 2>/dev/null || true
+          adb shell wm size reset || true
+          adb shell wm density reset || true
+
       - name: Upload the gate log
         if: always()
         timeout-minutes: 5
@@ -1478,6 +1523,10 @@ jobs:
             status_bar.png
             home.png
             res.txt
+            notif.log
+            notif_shade.png
+            audit.log
+            shot_*.png
           if-no-files-found: ignore
           retention-days: 14
 
