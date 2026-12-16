@@ -583,8 +583,15 @@ jobs:
           # مسارات بتحلّل المشروع كله (١٥٤٠ ملاحظة من `test/` القديم) وتفشل
           # لسبب مش بتاعنا. `dart analyze integration_test` بيفحص مجلد البوابة
           # بس — وده اللي بيمسك غلطة زي `Method not found: 'visible'`.
-          dart analyze integration_test 2>&1 | tee analyze-it.log
-          echo "analyze ok (lib + packages + integration_test)"
+          # `dart analyze` بيرجّع كود خروج مش صفر على الـinfos كمان، والشجرة
+          # فيها مئات الـinfos. المطلوب: **أخطاء بس** توقف البناء.
+          dart analyze integration_test > analyze-it.log 2>&1 || true
+          if grep -q "error •" analyze-it.log; then
+            echo "::error::فيه أخطاء في integration_test"
+            grep "error •" analyze-it.log | head -20
+            exit 1
+          fi
+          echo "analyze ok (lib + packages + integration_test, errors=0)"
 
       - name: Verify the package assets are present
         working-directory: src
