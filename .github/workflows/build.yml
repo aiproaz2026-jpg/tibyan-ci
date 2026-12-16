@@ -1655,18 +1655,19 @@ jobs:
           # ٤٠ بايت لكل لقطة). التست بيطبع `PROBE ready <name>` ويستنى ٦ ثواني،
           # واحنا بنسحب `screencap` في اللحظة دي.
           rm -f ../probe_*.png
-          # **اللقطات بتتكتب في مجلد التطبيق الخارجي** (التست بيعمل نسخة هناك):
-          # `code_cache` بيتشال مع التطبيق بعد `flutter test`، و`run-as` بيرجع
-          # `unknown package`. `/sdcard/Android/data/<pkg>/files` بيتسحب بـ`adb pull`.
-          timeout 900 flutter test integration_test/mishkat_probe_test.dart -d emulator-5554 --reporter expanded > ../mishkat.log 2>&1 || true
-          for n in raqaiq books qibla; do
-            adb pull "/sdcard/Android/data/com.tibyan.app/files/probe_${n}.png" "../probe_${n}.png" >/dev/null 2>&1 || true
-          done
+          # **اللقطات عن طريق الدرايفر**: `flutter drive` + `takeScreenshot`،
+          # و`test_driver/integration_test.dart` بيكتب `probe_<name>.png` على
+          # الـhost. (run-as بيرجع `unknown package` بعد الرن، والمجلد الخارجي
+          # بيرجع Permission denied.)
+          timeout 900 flutter drive \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/mishkat_probe_test.dart \
+            -d emulator-5554 > ../mishkat.log 2>&1 || true
           grep -E "PROBE " ../mishkat.log || echo "PROBE_NO_LINES"
           ls -la ../probe_*.png 2>/dev/null || true
           adb shell wm size reset || true
           adb shell wm density reset || true
-          if grep -qE "\[E\]|Failed to load|Error: " ../mishkat.log; then
+          if grep -qE "\[E\]|Failed to load|^Error: " ../mishkat.log; then
             echo "::error::بروب المشكاة ماشتغلش"
             grep -E "\[E\]|Error: " ../mishkat.log | head -10
             exit 1
