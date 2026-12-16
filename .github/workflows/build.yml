@@ -1633,15 +1633,9 @@ jobs:
           grep -E "PRESS |AUDIT " ../audit.log | head -400 || true
           echo "--- ملخص"
           grep -E "^AUDIT (screen|total)" ../audit.log || echo "AUDIT_NO_LINES"
-          # **أسماء لاتينية**: الأسماء العربية كانت بتسحب **صفر بايت**، والخطوة
-          # كانت تعدّي واللقطات فاضية. (صفر بايت = فشل، مش نجاح.)
-          for pair in home:الرئيسية mushaf:المصحف mishkat:المشكاة qibla:القبلة settings:الإعدادات library:المكتبة; do
-            en="${pair%%:*}"; ar="${pair#*:}"
-            # `exec-out` مش `shell`: `adb shell` بيعمل  translation على
-            # الباينري، والست لقطات كانت بتوصل **صفر بايت** بينما التست نفسه
-            # سجّل `bytes=322052`.
-            adb exec-out run-as com.tibyan.app cat "code_cache/shot_${en}.png" > "../shot_${en}.png" 2>/dev/null || true
-          done
+          # **مفيش سحب هنا**: السحب بقى وقت الرن فوق. السحب بعد ما
+          # `flutter test` يخلص بيرجّع رسالة الخطأ (٤٠ بايت) مكان الصورة،
+          # وده كان بيدوس على اللقطة الصح اللي اتسحبت وقت الرن.
           ls -la ../shot_*.png 2>/dev/null || true
           adb shell wm size reset || true
           adb shell wm density reset || true
