@@ -1551,7 +1551,7 @@ jobs:
             exit 1
           fi
           grep -q "NOTIF prayer" ../notif.log || { echo "::error::مفيش سطر NOTIF prayer في اللوج — الإشعار ما اتنشرش"; exit 1; }
-          echo "NOTIF_OK
+          echo "NOTIF_OK"
 
       - name: الفحص الشامل — كل عنصر تفاعلي في كل تبويب
         if: always()
@@ -1567,8 +1567,11 @@ jobs:
           grep -E "PRESS |AUDIT " ../audit.log | head -400 || true
           echo "--- ملخص"
           grep -E "^AUDIT (screen|total)" ../audit.log || echo "AUDIT_NO_LINES"
-          for n in الرئيسية المصحف المشكاة القبلة الإعدادات المكتبة; do
-            adb shell run-as com.tibyan.app cat "code_cache/shot_${n}.png" > "../shot_${n}.png" 2>/dev/null || true
+          # **أسماء لاتينية**: الأسماء العربية كانت بتسحب **صفر بايت**، والخطوة
+          # كانت تعدّي واللقطات فاضية. (صفر بايت = فشل، مش نجاح.)
+          for pair in home:الرئيسية mushaf:المصحف mishkat:المشكاة qibla:القبلة settings:الإعدادات library:المكتبة; do
+            en="${pair%%:*}"; ar="${pair#*:}"
+            adb shell run-as com.tibyan.app cat "code_cache/shot_${en}.png" > "../shot_${en}.png" 2>/dev/null || true
           done
           ls -la ../shot_*.png 2>/dev/null || true
           adb shell wm size reset || true
