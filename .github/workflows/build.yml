@@ -1446,9 +1446,23 @@ jobs:
           echo "--- أي سطر فيه تبيان/اسم الحزمة ---"
           grep -iE "tibyan|تبيان|com.tibyan.app" notif.txt | head -20 || echo "NO_TIBYAN_NOTIFICATION"
           adb exec-out screencap -p > status_bar.png 2>/dev/null || true
-          # **لقطة الرئيسية**: التست بيقف على الرئيسية في آخر سيناريو،
-          # فاللقطة دي للرئيسية بحالتها الحقيقية (تحية + مدينة + عدّاد).
-          adb exec-out screencap -p > home.png 2>/dev/null || true
+          # **لقطة الرئيسية من جوه التست** — التست بيكتبها بنفسه وهو شغال
+          # والتطبيق في المقدمة (`GATE_IT home-shot=...`). الـ`adb screencap`
+          # بعد ما التست يخلص بيصوّر **اللانشر** لأن التطبيق بيتقفل، وده حصل
+          # فعلًا: home.png طلعت سطح مكتب أندرويد وكانت نفس ملف status_bar.png.
+          adb shell run-as com.tibyan.app cat cache/home.png > home.png 2>/dev/null || true
+          if ! [ -s home.png ]; then
+            echo "::warning::التست ماسابش لقطة على الجهاز (home-shot ما اشتغلش)"
+            adb exec-out screencap -p > home.png 2>/dev/null || true
+          fi
+          python3 - <<'PYEOF'
+          import os
+          p='home.png'
+          if os.path.exists(p):
+              b=open(p,'rb').read(8)
+              ok = b[:8]==b'\x89PNG\r\n\x1a\n'
+              print('HOME_PNG bytes=%d is_png=%s' % (os.path.getsize(p), ok))
+          PYEOF
           ls -la home.png 2>/dev/null || true
           ls -la status_bar.png notif.txt 2>/dev/null || true
 
