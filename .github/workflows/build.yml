@@ -1608,7 +1608,28 @@ jobs:
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
           adb shell wm size 1080x2400 || true
           adb shell wm density 480 || true
-          timeout 1500 flutter test integration_test/audit_all_test.dart -d emulator-5554 --reporter expanded > ../audit.log 2>&1 || true
+          rm -f ../shot_*.png
+          # **السحب وقت الرن** — نفس مشكلة البروب: التطبيق بيتشال بعد
+          # `flutter test`، فالسحب بعده رجّع ٤٠ بايت لكل لقطة. بنلف كل ثانية
+          # ونسحب أول ما الملف يظهر، وبنقبل الملف بس لو PNG فعلي.
+          is_png() { [ -s "$1" ] && [ "$(head -c 8 "$1" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]; }
+          ( timeout 1500 flutter test integration_test/audit_all_test.dart -d emulator-5554 --reporter expanded > ../audit.log 2>&1 ) &
+          FT=$!
+          for i in $(seq 1 1500); do
+            for pair in home:الرئيسية mushaf:المصحف mishkat:المشكاة qibla:القبلة settings:الإعدادات library:المكتبة; do
+              en="${pair%%:*}"
+              if ! is_png "../shot_${en}.png"; then
+                adb exec-out run-as com.tibyan.app cat "code_cache/shot_${en}.png" > "/tmp/shot_${en}.tmp" 2>/dev/null || true
+                if is_png "/tmp/shot_${en}.tmp"; then
+                  mv "/tmp/shot_${en}.tmp" "../shot_${en}.png"
+                  echo "PULL shot_${en} bytes=$(stat -c%s "../shot_${en}.png")"
+                fi
+              fi
+            done
+            kill -0 "$FT" 2>/dev/null || break
+            sleep 1
+          done
+          wait "$FT" || true
           grep -E "PRESS |AUDIT " ../audit.log | head -400 || true
           echo "--- ملخص"
           grep -E "^AUDIT (screen|total)" ../audit.log || echo "AUDIT_NO_LINES"
@@ -1636,7 +1657,9 @@ jobs:
             [ -e "$f" ] || continue
             SZ=$(stat -c%s "$f")
             echo "SIZE $f $SZ"
-            if [ "$SZ" -eq 0 ]; then echo "::error::$f صفر بايت"; BAD=$((BAD+1)); fi
+            if [ "$SZ" -lt 20000 ]; then echo "::error::$f $SZ بايت (أقل من ٢٠ كيلو = فشل)"; BAD=$((BAD+1)); fi
+            if [ "$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+              echo "::error::$f مش PNG"; BAD=$((BAD+1)); fi
           done
           [ "$BAD" -eq 0 ] || exit 1
 
@@ -1662,18 +1685,22 @@ jobs:
           # Permission denied؛ screencap من الـhost ⇒ ٤٠ بايت.)
           ( timeout 900 flutter test integration_test/mishkat_probe_test.dart -d emulator-5554 --reporter expanded > ../mishkat.log 2>&1 ) &
           FT=$!
-          for i in $(seq 1 300); do
+          is_png() { [ -s "$1" ] && [ "$(head -c 8 "$1" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]; }
+          for i in $(seq 1 900); do
             for n in raqaiq books qibla; do
-              if [ ! -s "../probe_${n}.png" ] && grep -q "PROBE ready ${n} " ../mishkat.log 2>/dev/null; then
+              if ! is_png "../probe_${n}.png" && grep -q "PROBE ready ${n} " ../mishkat.log 2>/dev/null; then
                 pp=$(grep "PROBE ready ${n} " ../mishkat.log | head -1 | sed -n 's/.*path=\([^ ]*\).*/\1/p')
                 if [ -n "$pp" ]; then
-                  adb exec-out run-as com.tibyan.app cat "$pp" > "../probe_${n}.png" 2>/dev/null || true
-                  echo "PULL $n path=$pp bytes=$(wc -c <"../probe_${n}.png" 2>/dev/null || echo 0)"
+                  adb exec-out run-as com.tibyan.app cat "$pp" > "/tmp/probe_${n}.tmp" 2>/dev/null || true
+                  if is_png "/tmp/probe_${n}.tmp"; then
+                    mv "/tmp/probe_${n}.tmp" "../probe_${n}.png"
+                    echo "PULL $n path=$pp bytes=$(stat -c%s "../probe_${n}.png")"
+                  fi
                 fi
               fi
             done
             kill -0 "$FT" 2>/dev/null || break
-            sleep 2
+            sleep 1
           done
           wait "$FT" || true
           grep -E "PROBE " ../mishkat.log || echo "PROBE_NO_LINES"
@@ -1693,7 +1720,9 @@ jobs:
           for f in ../probe_raqaiq.png ../probe_books.png ../probe_qibla.png; do
             if [ ! -e "$f" ]; then echo "::error::$f مش موجود"; BAD=$((BAD+1)); continue; fi
             SZ=$(stat -c%s "$f"); echo "SIZE $f $SZ"
-            if [ "$SZ" -eq 0 ]; then echo "::error::$f صفر بايت"; BAD=$((BAD+1)); fi
+            if [ "$SZ" -lt 20000 ]; then echo "::error::$f $SZ بايت (أقل من ٢٠ كيلو = فشل)"; BAD=$((BAD+1)); fi
+            if [ "$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+              echo "::error::$f مش PNG (رسالة خطأ مسحوبة مكان الصورة)"; BAD=$((BAD+1)); fi
           done
           [ "$BAD" -eq 0 ] || exit 1
 
