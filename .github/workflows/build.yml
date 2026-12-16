@@ -1474,10 +1474,12 @@ jobs:
           set -uo pipefail
           export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
-          # **١٠٨٠×٢٤٠٠ بالظبط**: المقاس الفيزيائي ١٠٨٠×٢٤٠٠ والكثافة ١٦٠
-          # (dpr = ١)، فاللقطة بتيجي بالمقاس ده من غير أي تصغير.
+          # **مقاس موبايل حقيقي**: ١٠٨٠×٢٤٠٠ فيزيائي + كثافة ٤٨٠ ⇒ ٣٦٠×٨٠٠
+          # نقطة منطقية (dpr ٣). الكثافة ١٦٠ كانت بتخلي التطبيق يترسم على ١٠٨٠
+          # نقطة منطقية — يعني كل حاجة صغيرة ومفيش قص ولا تداخل، فعيوب الشكل
+          # الحقيقية ماكانتش هتبان. اللقطة بتتصوّر بنسبة ١٠٨٠/٣٦٠ = ٣ ⇒ ١٠٨٠ بكسل.
           adb shell wm size 1080x2400 || true
-          adb shell wm density 160 || true
+          adb shell wm density 480 || true
           sleep 5
           ( timeout 600 flutter test integration_test/notif_proof_test.dart -d emulator-5554 --reporter expanded > ../notif.log 2>&1 & ) || true
           # نسيب التست ينشر الإشعارات (بناء + تثبيت بياخد وقت).
@@ -1499,7 +1501,7 @@ jobs:
           export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
           adb shell wm size 1080x2400 || true
-          adb shell wm density 160 || true
+          adb shell wm density 480 || true
           timeout 1500 flutter test integration_test/audit_all_test.dart -d emulator-5554 --reporter expanded > ../audit.log 2>&1 || true
           grep -E "PRESS |AUDIT " ../audit.log | head -400 || true
           echo "--- ملخص"
