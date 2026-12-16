@@ -1302,7 +1302,10 @@ jobs:
           timeout 60 adb shell input keyevent 82 || true
           echo "[$(date -u +%H:%M:%S)] display configured"
           echo "[$(date -u +%H:%M:%S)] installing the APK ($(stat -c%s "$APK") bytes)"
-          timeout 900 adb install -r -t --no-streaming "$APK" 2>&1 | tee install.log || { echo "::error::adb install failed"; adb shell df -h /data || true; exit 1; }
+          # `-g`: الصلاحيات وقت التشغيل تتوهب وقت التثبيت. من غيرها نافذة
+          # `GrantPermissionsActivity` بتظهر فوق التطبيق وكل الدوسات بعدها
+          # بتروح عليها (وده اللي خلّى اللقطات تطلع لتطبيق تاني والرن يقول نجاح).
+          timeout 900 adb install -g -r -t --no-streaming "$APK" 2>&1 | tee install.log || { echo "::error::adb install failed"; adb shell df -h /data || true; exit 1; }
           echo "[$(date -u +%H:%M:%S)] installed"
           # `aapt` مش مضمون إنه على PATH (السطر اللي فوق بيستعمل "$BT/aapt" بالمسار).
           # لما كان بينادي `aapt` المجرّد، PKG كان بيطلع فاضي و`am start -n "/"` بيفشل —
@@ -1338,6 +1341,22 @@ jobs:
             fi
           }
           alive() { [ -n "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')" ]; }
+          # العملية عايشة ≠ التطبيق في المقدمة. من غير الفحص ده الرن كان «أخضر»
+          # واللقطات بتاعة تطبيق تاني.
+          focus_ok() {
+            adb shell dumpsys window 2>/dev/null | grep -q "mCurrentFocus.*$PKG" && return 0
+            adb shell dumpsys activity activities 2>/dev/null | grep -q "topResumedActivity.*$PKG"
+          }
+          GATE_FOCUS=0
+          assert_focus() {
+            for _ in $(seq 1 12); do
+              if focus_ok; then GATE_FOCUS=$((GATE_FOCUS+1)); return 0; fi
+              sleep 5
+            done
+            echo "::error::the foreground app is not $PKG — it is behind another window"
+            adb shell dumpsys window 2>/dev/null | grep -iE "mCurrentFocus|mFocusedApp" | head -4 || true
+            return 1
+          }
           wait_alive() {
             for _ in $(seq 1 24); do
               if alive; then return 0; fi
@@ -1357,31 +1376,79 @@ jobs:
             fi
           fi
           echo "[$(date -u +%H:%M:%S)] launched pid=$(adb shell pidof "$PKG" | tr -d '\r')"
+          assert_focus || exit 1
+          echo "[$(date -u +%H:%M:%S)] foreground=$PKG confirmed"
           sleep 25
+          assert_focus || exit 1
           adb exec-out screencap -p > shot-01-home.png
           adb shell pidof "$PKG" | tee pid.txt || true
           # مفيش تسجيل في الخلفية: `wait` على screenrecord ممكن يعلّق للأبد (حصل فعلًا
           # وخلّى الخطوة تاخد ساعة كاملة رغم إن كل حاجة قبلها نجحت). تسجيل محدود بالمدة.
           timeout 90 adb shell screenrecord --size 540x960 --bit-rate 6000000 --time-limit "$RECORD_SECONDS" /sdcard/demo.mp4 > record.log 2>&1 || echo "::warning::screenrecord did not finish cleanly"
           adb exec-out screencap -p > shot-02.png || true
-          # بوابة الدخول: ندوس «دخول كضيف» ونتأكد إن التطبيق بيعدّيها للمصحف
-          # (التطبيق بيفتح على المصحف، وسهم الرجوع بيوصل للرئيسية).
-          echo "[$(date -u +%H:%M:%S)] tapping the guest button"
-          timeout 60 adb shell input tap 270 846 || echo "::warning::the guest tap did not go through"
-          sleep 8
-          adb exec-out screencap -p > shot-03-after-guest.png || true
+          # الدوسات بالنص من `uiautomator dump` — مش بإحداثيات مخمّنة. الإحداثيات
+          # الثابتة هي اللي خلّت الدوسات تروح على تطبيق تاني والرن يفضل أخضر.
+          dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > ui.xml 2>/dev/null; }
+          tap_text() {
+            local needle="$1" box
+            for _ in 1 2 3 4 5 6; do
+              dump
+              box=$(python3 "$GITHUB_WORKSPACE/tools_tap.py" ui.xml "$needle" 2>/dev/null || true)
+              if [ -n "$box" ]; then
+                echo "[$(date -u +%H:%M:%S)] tap '$needle' at $box"
+                timeout 60 adb shell input tap $box
+                sleep 4
+                return 0
+              fi
+              sleep 2
+            done
+            echo "::warning::'$needle' not found on screen"
+            return 1
+          }
+          # كل لقطة لازم تبان فيها حاجة معروفة متوقعة للشاشة دي. لقطة من غير
+          # النص المتوقع = فشل، مش دليل.
+          GATE_SHOTS=()
+          GATE_FAILS=0
+          shot_expect() {
+            local name="$1" want="$2"
+            adb exec-out screencap -p > "shot-$name.png" || true
+            dump
+            if python3 "$GITHUB_WORKSPACE/tools_assert.py" ui.xml "$want" >/dev/null 2>&1; then
+              echo "SHOT $name ok expected='$want'"
+            else
+              echo "::error::shot $name does not show '$want'"
+              echo "SHOT $name visible texts:"; grep -o 'text="[^"]*"' ui.xml 2>/dev/null | head -25 || true
+              GATE_FAILS=$((GATE_FAILS+1))
+            fi
+            GATE_SHOTS+=("shot-$name.png")
+          }
+          # بوابة الدخول: «دخول كضيف» بالنص، وبعدها لازم المصحف يبان.
+          echo "[$(date -u +%H:%M:%S)] tapping the guest button (by text)"
+          shot_expect 01-entry "دخول كضيف"
+          tap_text "دخول كضيف" || { echo "::error::the guest button was not on screen — the app is not at the entry gate"; dump; exit 1; }
+          assert_focus || exit 1
           adb shell pidof "$PKG" | tee pid-after-guest.txt || true
-          echo "[$(date -u +%H:%M:%S)] tapping the mushaf back arrow (top-right) to reach the home screen"
-          timeout 60 adb shell input tap 505 57 || echo "::warning::the back tap did not go through"
-          sleep 6
-          adb exec-out screencap -p > shot-04-home.png || true
+          shot_expect 03-mushaf "الفهرس"
+          # الرئيسية من شريط التنقّل السفلي بالنص (مش إحداثيات).
+          echo "[$(date -u +%H:%M:%S)] going to the home screen"
+          tap_text "الرئيسية" || { echo "::error::the home tab was not on screen"; exit 1; }
+          assert_focus || exit 1
           adb shell pidof "$PKG" | tee pid-home.txt || true
-          # قسم الحديث: تالت عنصر في صف «أقسامك» (الأذكار · الأدعية · الحديث · المسبحة).
-          echo "[$(date -u +%H:%M:%S)] tapping the hadith section"
-          timeout 60 adb shell input tap 337 300 || echo "::warning::the hadith tap did not go through"
-          sleep 8
-          adb exec-out screencap -p > shot-05-hadith.png || true
+          shot_expect 04-home "أقسامك"
+          # قسم الحديث بالنص من الرئيسية.
+          echo "[$(date -u +%H:%M:%S)] tapping the hadith section (by text)"
+          tap_text "الحديث" || { echo "::error::the hadith section was not on the home screen"; exit 1; }
+          assert_focus || exit 1
           adb shell pidof "$PKG" | tee pid-hadith.txt || true
+          shot_expect 05-hadith "بلوغ المرام"
+          # أي لقطتين متطابقتين = دوسة راحت على مكان تاني.
+          GATE_TOTAL=${#GATE_SHOTS[@]}
+          GATE_UNIQUE=$(md5sum "${GATE_SHOTS[@]}" | awk '{print $1}' | sort -u | wc -l)
+          if [ "$GATE_UNIQUE" -ne "$GATE_TOTAL" ]; then
+            echo "::error::duplicate screenshots: $GATE_TOTAL shots but only $GATE_UNIQUE unique"
+            md5sum "${GATE_SHOTS[@]}"
+            GATE_FAILS=$((GATE_FAILS+1))
+          fi
           timeout 180 adb pull /sdcard/demo.mp4 demo.mp4 || true
           ls -l demo.mp4 || true
           echo "[$(date -u +%H:%M:%S)] pulling the log"
@@ -1394,6 +1461,18 @@ jobs:
           test -s pid.txt || { echo "::error::app process not running"; exit 1; }
           test -s pid-after-guest.txt || { echo "::error::the app process died after the guest tap"; exit 1; }
           test -s pid-hadith.txt || { echo "::error::the app process died after opening the hadith section"; exit 1; }
+          adb shell pidof "$PKG" > pid-after-shots.txt || true
+          if [ -s pid-after-shots.txt ]; then
+            echo "SHOT end pid=$(cat pid-after-shots.txt)"
+          else
+            echo "::error::the app process is gone at the end of the step"
+            GATE_FAILS=$((GATE_FAILS+1))
+          fi
+          assert_focus || GATE_FAILS=$((GATE_FAILS+1))
+          # سطر نتيجة واحد: منه تعرف البوابة عدّت ولا لأ.
+          if [ "$GATE_FAILS" -eq 0 ]; then GATE_PASS=yes; else GATE_PASS=no; fi
+          echo "GATE pass=$GATE_PASS shots=$GATE_TOTAL unique=$GATE_UNIQUE focused=$GATE_FOCUS fails=$GATE_FAILS"
+          [ "$GATE_PASS" = "yes" ] || { echo "::error::the device gate failed ($GATE_FAILS problems)"; exit 1; }
           test "$FATALS" -eq 0 || { echo "::error::the app threw a fatal exception during the smoke test"; grep -n "FATAL EXCEPTION" logcat.txt | head -20; exit 1; }
           test "$ANRS" -eq 0 || { echo "::error::the app ANR'd during the smoke test"; grep -nE "ANR in com\.tibyan\.app" logcat.txt | head -20; exit 1; }
 
