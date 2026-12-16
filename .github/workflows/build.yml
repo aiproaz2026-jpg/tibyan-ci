@@ -1932,9 +1932,11 @@ jobs:
           timeout 60 adb shell input keyevent 4 || echo "::warning::the back keyevent failed"
           sleep 3
           tap_verify 05-mishkat 270 907
-          tap_verify 06-home-again 456 907
-          tap_verify 07-settings 87 907
-          tap_verify 08-home-final 456 907
+          # **المشكاة كمان شاشة مرفوعة مالهاش شريط تنقّل** — رجوع قبل التالي.
+          timeout 60 adb shell input keyevent 4 || echo "::warning::the back keyevent failed"
+          sleep 3
+          tap_verify 06-settings 87 907
+          tap_verify 07-home-final 456 907
           # ٩) الرئيسية بعد السحب — بتورّي شبكة الأقسام (التحفيظ · التقويم …) عشان
           # نعرف إحداثياتها من لقطة حقيقية بدل التخمين.
           adb shell input swipe 270 700 270 250 300 >/dev/null 2>&1 || true
