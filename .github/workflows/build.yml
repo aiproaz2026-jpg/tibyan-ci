@@ -1640,6 +1640,40 @@ jobs:
           done
           [ "$BAD" -eq 0 ] || exit 1
 
+      - name: بروب المشكاة والحديث — الصفوف بتفتح فعلًا (لقطتين)
+        if: always()
+        timeout-minutes: 20
+        working-directory: src
+        run: |
+          set -uo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          adb shell wm size 1080x2400 || true
+          adb shell wm density 480 || true
+          timeout 900 flutter test integration_test/mishkat_probe_test.dart -d emulator-5554 --reporter expanded > ../mishkat.log 2>&1 || true
+          grep -E "PROBE " ../mishkat.log || echo "PROBE_NO_LINES"
+          for n in raqaiq books; do
+            adb exec-out run-as com.tibyan.app cat "code_cache/probe_${n}.png" > "../probe_${n}.png" 2>/dev/null || true
+          done
+          ls -la ../probe_*.png 2>/dev/null || true
+          adb shell wm size reset || true
+          adb shell wm density reset || true
+          if grep -qE "\[E\]|Failed to load|Error: " ../mishkat.log; then
+            echo "::error::بروب المشكاة ماشتغلش"
+            grep -E "\[E\]|Error: " ../mishkat.log | head -10
+            exit 1
+          fi
+          grep -q "PROBE raqaiq" ../mishkat.log || { echo "::error::مفيش سطر PROBE raqaiq"; exit 1; }
+          grep -q "PROBE books" ../mishkat.log || { echo "::error::مفيش سطر PROBE books"; exit 1; }
+          grep -q "opened=true" ../mishkat.log || { echo "::error::صف ما فتحش (opened=false)"; exit 1; }
+          BAD=0
+          for f in ../probe_raqaiq.png ../probe_books.png; do
+            if [ ! -e "$f" ]; then echo "::error::$f مش موجود"; BAD=$((BAD+1)); continue; fi
+            SZ=$(stat -c%s "$f"); echo "SIZE $f $SZ"
+            if [ "$SZ" -eq 0 ]; then echo "::error::$f صفر بايت"; BAD=$((BAD+1)); fi
+          done
+          [ "$BAD" -eq 0 ] || exit 1
+
       - name: Upload the gate log
         if: always()
         timeout-minutes: 5
@@ -1648,6 +1682,9 @@ jobs:
           name: device-gate-log
           path: |
             gate.log
+            mishkat.log
+            probe_raqaiq.png
+            probe_books.png
             notif.txt
             status_bar.png
             home.png
