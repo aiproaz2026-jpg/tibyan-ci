@@ -1405,42 +1405,67 @@ jobs:
             echo "::warning::'$needle' not found on screen"
             return 1
           }
-          # كل لقطة لازم تبان فيها حاجة معروفة متوقعة للشاشة دي. لقطة من غير
-          # النص المتوقع = فشل، مش دليل.
+          # بوابة إحداثيات **مُتحقَّق منها**: كل دوسة لازم (١) التركيز يفضل على
+          # التطبيق، (٢) اللقطة تتغيّر بالـmd5. دوسة ما غيّرتش الشاشة = فشل.
+          # (الدوس بالنص مستحيل هنا: Flutter مابيعرّضش semantics لـuiautomator
+          # من غير خدمة وصول — الـdump بيرجع صفر نص.)
           GATE_SHOTS=()
           GATE_FAILS=0
-          shot_expect() {
-            local name="$1" want="$2"
-            adb exec-out screencap -p > "shot-$name.png" || true
-            dump
-            if python3 "$GITHUB_WORKSPACE/tools_assert.py" ui.xml "$want" >/dev/null 2>&1; then
-              echo "SHOT $name ok expected='$want'"
-            else
-              echo "::error::shot $name does not show '$want'"
-              echo "SHOT $name visible texts:"; grep -o 'text="[^"]*"' ui.xml 2>/dev/null | head -25 || true
-              GATE_FAILS=$((GATE_FAILS+1))
-            fi
-            GATE_SHOTS+=("shot-$name.png")
+          md5of() { md5sum "$1" | awk '{print $1}'; }
+          shot_only() {
+            adb exec-out screencap -p > "shot-$1.png" || true
+            GATE_SHOTS+=("shot-$1.png")
+            echo "SHOT $1 saved md5=$(md5of "shot-$1.png")"
           }
-          # بوابة الدخول: «دخول كضيف» بالنص، وبعدها لازم المصحف يبان.
-          echo "[$(date -u +%H:%M:%S)] tapping the guest button (by text)"
-          shot_expect 01-entry "دخول كضيف"
-          tap_text "دخول كضيف" || { echo "::error::the guest button was not on screen — the app is not at the entry gate"; dump; exit 1; }
-          assert_focus || exit 1
-          adb shell pidof "$PKG" | tee pid-after-guest.txt || true
-          shot_expect 03-mushaf "الفهرس"
-          # الرئيسية من شريط التنقّل السفلي بالنص (مش إحداثيات).
-          echo "[$(date -u +%H:%M:%S)] going to the home screen"
-          tap_text "الرئيسية" || { echo "::error::the home tab was not on screen"; exit 1; }
-          assert_focus || exit 1
-          adb shell pidof "$PKG" | tee pid-home.txt || true
-          shot_expect 04-home "أقسامك"
-          # قسم الحديث بالنص من الرئيسية.
-          echo "[$(date -u +%H:%M:%S)] tapping the hadith section (by text)"
-          tap_text "الحديث" || { echo "::error::the hadith section was not on the home screen"; exit 1; }
-          assert_focus || exit 1
-          adb shell pidof "$PKG" | tee pid-hadith.txt || true
-          shot_expect 05-hadith "بلوغ المرام"
+          verify_change() {  # name before_md5 after_file
+            local name="$1" before="$2" file="$3"
+            local after
+            after=$(md5of "$file")
+            if [ "$before" = "$after" ]; then
+              echo "::error::'$name' changed nothing on screen (md5 stayed $after)"
+              GATE_FAILS=$((GATE_FAILS+1))
+            else
+              echo "TAP $name ok md5 ${before:0:8}->${after:0:8}"
+            fi
+            GATE_SHOTS+=("$file")
+          }
+          tap_verify() {  # name x y
+            local name="$1" x="$2" y="$3" before
+            adb exec-out screencap -p > "/tmp/pre-$name.png" || true
+            before=$(md5of "/tmp/pre-$name.png")
+            timeout 60 adb shell input tap "$x" "$y" || echo "::warning::the tap command failed"
+            sleep 5
+            assert_focus || GATE_FAILS=$((GATE_FAILS+1))
+            adb exec-out screencap -p > "shot-$name.png" || true
+            verify_change "$name" "$before" "shot-$name.png"
+          }
+          key_verify() {  # name keycode
+            local name="$1" code="$2" before
+            adb exec-out screencap -p > "/tmp/pre-$name.png" || true
+            before=$(md5of "/tmp/pre-$name.png")
+            timeout 60 adb shell input keyevent "$code" || echo "::warning::the keyevent failed"
+            sleep 4
+            assert_focus || GATE_FAILS=$((GATE_FAILS+1))
+            adb exec-out screencap -p > "shot-$name.png" || true
+            verify_change "$name" "$before" "shot-$name.png"
+          }
+          # ١) بوابة الدخول (لقطة مرجعية، مفيش دوسة).
+          shot_only 01-entry
+          # ٢) «دخول كضيف» — إحداثيات من لقطة ٥٤٠×٩٦٠ الحقيقية (الزرار ٣٧..٥٠٣ × ٨٠٨..٨٨٤).
+          tap_verify 02-after-guest 270 846
+          # ٣) سهم الرجوع في المصحف → الرئيسية.
+          tap_verify 03-home 505 57
+          # ٤..٧) شريط التنقّل السفلي (y≈907): القبلة · المشكاة · الرئيسية · الإعدادات.
+          tap_verify 04-qibla 176 907
+          tap_verify 05-mishkat 270 907
+          tap_verify 06-home-again 456 907
+          tap_verify 07-settings 87 907
+          tap_verify 08-home-final 456 907
+          # ٩) الرئيسية بعد السحب — بتورّي شبكة الأقسام (التحفيظ · التقويم …) عشان
+          # نعرف إحداثياتها من لقطة حقيقية بدل التخمين.
+          adb shell input swipe 270 700 270 250 300 >/dev/null 2>&1 || true
+          sleep 3
+          shot_only 09-home-scrolled
           # أي لقطتين متطابقتين = دوسة راحت على مكان تاني.
           GATE_TOTAL=${#GATE_SHOTS[@]}
           GATE_UNIQUE=$(md5sum "${GATE_SHOTS[@]}" | awk '{print $1}' | sort -u | wc -l)
@@ -1459,8 +1484,11 @@ jobs:
           ANRS=$(grep -cE "ANR in com\.tibyan\.app" logcat.txt || true)
           echo "fatal exceptions: $FATALS · ANRs in com.tibyan.app: $ANRS"
           test -s pid.txt || { echo "::error::app process not running"; exit 1; }
-          test -s pid-after-guest.txt || { echo "::error::the app process died after the guest tap"; exit 1; }
-          test -s pid-hadith.txt || { echo "::error::the app process died after opening the hadith section"; exit 1; }
+          # صفر كراش وصفر ANR شرط في البوابة، مش معلومة.
+          if [ "${FATALS:-0}" -ne 0 ] || [ "${ANRS:-0}" -ne 0 ]; then
+            echo "::error::the app crashed or hung: fatal=$FATALS anr=$ANRS"
+            GATE_FAILS=$((GATE_FAILS+1))
+          fi
           adb shell pidof "$PKG" > pid-after-shots.txt || true
           if [ -s pid-after-shots.txt ]; then
             echo "SHOT end pid=$(cat pid-after-shots.txt)"
@@ -1669,13 +1697,18 @@ jobs:
           shot shot-qibla-2.png
           adb logcat -d | grep -aE 'QIBLA' | tail -20 || true
 
-      - name: Chapter index — text-driven taps (no guessed coordinates)
+      - name: (مش بوابة) Chapter index — محاولة دوس بالنص، مابتُحتسبش كفحص
         # إثبات على الجهاز: فهرس الأبواب لكتاب طويل **مش من التسعة**، والتنقل
         # باب ← صفحة ← رجوع، وإن كتاب مالوش تقسيم بيفتح من غير ما يقع.
         # اللمسات بالنص من `uiautomator dump`، مش بإحداثيات مخمّنة.
+        # **مش فحص.** الدوس بالنص عبر `uiautomator` بيرجع صفر نص على شاشات
+        # Flutter (مفيش خدمة وصول)، فالخطوة دي مابتأكدش حاجة ومابتُحتسبش.
+        # البوابة الحقيقية هي خطوة الإقلاع (إحداثيات متحقَّق منها) والـ
+        # integration_test اللي جاي.
         continue-on-error: true
         run: |
           set -uo pipefail
+          echo "NOT-A-GATE: هذه الخطوة لا تُحتسب كفحص (uiautomator لا يرى نصوص Flutter)"
           mkdir -p index-shots
           PKG=$(adb shell pm list packages | grep -iE 'tibyan|nebras' | head -1 | cut -d: -f2 | tr -d '\r')
           echo "package: $PKG"
