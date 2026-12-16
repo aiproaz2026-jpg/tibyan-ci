@@ -1376,10 +1376,38 @@ jobs:
         timeout-minutes: 35
         run: |
           set -uo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          # صلاحية الإشعارات (أندرويد ١٣+) بتتوهب أول ما التطبيق يتسطّب،
+          # من غير ما نستنى حد يدوس «سماح» على المحاكي.
+          (
+            for i in $(seq 1 300); do
+              if adb shell pm list packages 2>/dev/null | grep -q com.tibyan.app; then
+                adb shell pm grant com.tibyan.app android.permission.POST_NOTIFICATIONS 2>&1 || true
+                echo "grant attempted"
+                break
+              fi
+              sleep 3
+            done
+          ) > ../grant.log 2>&1 &
           timeout 1800 flutter test integration_test/gate_test.dart -d emulator-5554 --reporter expanded 2>&1 | tee ../gate.log
           RC=${PIPESTATUS[0]}
           grep -E 'GATE_IT ' ../gate.log || true
           exit "$RC"
+
+      - name: إثبات الإشعار في شريط الحالة
+        if: always()
+        timeout-minutes: 5
+        run: |
+          set -uo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          cat grant.log 2>/dev/null || true
+          adb shell dumpsys notification --noredact > notif.txt 2>&1 || true
+          echo "--- أي سطر فيه تبيان/اسم الحزمة ---"
+          grep -iE "tibyan|تبيان|com.tibyan.app" notif.txt | head -20 || echo "NO_TIBYAN_NOTIFICATION"
+          adb exec-out screencap -p > status_bar.png 2>/dev/null || true
+          ls -la status_bar.png notif.txt 2>/dev/null || true
 
       - name: Upload the gate log
         if: always()
@@ -1387,7 +1415,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: device-gate-log
-          path: gate.log
+          path: |
+            gate.log
+            notif.txt
+            status_bar.png
           if-no-files-found: ignore
           retention-days: 14
 
