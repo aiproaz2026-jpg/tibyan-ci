@@ -1655,19 +1655,13 @@ jobs:
           # ٤٠ بايت لكل لقطة). التست بيطبع `PROBE ready <name>` ويستنى ٦ ثواني،
           # واحنا بنسحب `screencap` في اللحظة دي.
           rm -f ../probe_*.png
-          ( timeout 900 flutter test integration_test/mishkat_probe_test.dart -d emulator-5554 --reporter expanded > ../mishkat.log 2>&1 ) &
-          FT_PID=$!
-          for i in $(seq 1 600); do
-            for n in raqaiq books qibla; do
-              if [ ! -s "../probe_${n}.png" ] && grep -q "PROBE ready ${n}" ../mishkat.log 2>/dev/null; then
-                adb exec-out screencap -p > "../probe_${n}.png" || true
-                echo "CAPTURED ${n} bytes=$(stat -c%s "../probe_${n}.png" 2>/dev/null || echo 0)"
-              fi
-            done
-            kill -0 "$FT_PID" 2>/dev/null || break
-            sleep 1
+          # **اللقطات بتتكتب في مجلد التطبيق الخارجي** (التست بيعمل نسخة هناك):
+          # `code_cache` بيتشال مع التطبيق بعد `flutter test`، و`run-as` بيرجع
+          # `unknown package`. `/sdcard/Android/data/<pkg>/files` بيتسحب بـ`adb pull`.
+          timeout 900 flutter test integration_test/mishkat_probe_test.dart -d emulator-5554 --reporter expanded > ../mishkat.log 2>&1 || true
+          for n in raqaiq books qibla; do
+            adb pull "/sdcard/Android/data/com.tibyan.app/files/probe_${n}.png" "../probe_${n}.png" >/dev/null 2>&1 || true
           done
-          wait "$FT_PID" || true
           grep -E "PROBE " ../mishkat.log || echo "PROBE_NO_LINES"
           ls -la ../probe_*.png 2>/dev/null || true
           adb shell wm size reset || true
