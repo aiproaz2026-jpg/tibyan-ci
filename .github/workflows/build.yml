@@ -1655,14 +1655,27 @@ jobs:
           # ٤٠ بايت لكل لقطة). التست بيطبع `PROBE ready <name>` ويستنى ٦ ثواني،
           # واحنا بنسحب `screencap` في اللحظة دي.
           rm -f ../probe_*.png
-          # **اللقطات عن طريق الدرايفر**: `flutter drive` + `takeScreenshot`،
-          # و`test_driver/integration_test.dart` بيكتب `probe_<name>.png` على
-          # الـhost. (run-as بيرجع `unknown package` بعد الرن، والمجلد الخارجي
-          # بيرجع Permission denied.)
-          timeout 900 flutter drive \
-            --driver=test_driver/integration_test.dart \
-            --target=integration_test/mishkat_probe_test.dart \
-            -d emulator-5554 > ../mishkat.log 2>&1 || true
+          # **السحب وقت الرن**: التست بيكتب `probe_<name>.png` جوه cache
+          # التطبيق ويطبع `PROBE ready <name> … path=…`. بنشغّل التست في
+          # الخلفية، وأول ما السطر يظهر بنسحب الملف بـ`run-as` فورًا.
+          # (بعد الرن التطبيق بيتشال ⇒ `unknown package`؛ المجلد الخارجي ⇒
+          # Permission denied؛ screencap من الـhost ⇒ ٤٠ بايت.)
+          ( timeout 900 flutter test integration_test/mishkat_probe_test.dart -d emulator-5554 --reporter expanded > ../mishkat.log 2>&1 ) &
+          FT=$!
+          for i in $(seq 1 300); do
+            for n in raqaiq books qibla; do
+              if [ ! -s "../probe_${n}.png" ] && grep -q "PROBE ready ${n} " ../mishkat.log 2>/dev/null; then
+                pp=$(grep "PROBE ready ${n} " ../mishkat.log | head -1 | sed -n 's/.*path=\([^ ]*\).*/\1/p')
+                if [ -n "$pp" ]; then
+                  adb exec-out run-as com.tibyan.app cat "$pp" > "../probe_${n}.png" 2>/dev/null || true
+                  echo "PULL $n path=$pp bytes=$(wc -c <"../probe_${n}.png" 2>/dev/null || echo 0)"
+                fi
+              fi
+            done
+            kill -0 "$FT" 2>/dev/null || break
+            sleep 2
+          done
+          wait "$FT" || true
           grep -E "PROBE " ../mishkat.log || echo "PROBE_NO_LINES"
           ls -la ../probe_*.png 2>/dev/null || true
           adb shell wm size reset || true
