@@ -553,23 +553,6 @@ jobs:
         working-directory: src
         run: flutter pub get
 
-      # **صفر أخطاء تحليل قبل أي بناء**: غلطة كومبايل واحدة (زي نداء دالة قبل
-      # تعريفها) كانت بتحرق ٧ دقايق Gradle + ١٠ دقايق محاكي. `flutter analyze`
-      # بيمسكها في دقيقة. الأخطاء بس اللي بوقف؛ التحذيرات والمعلومات لا.
-      - name: flutter analyze — صفر أخطاء
-        timeout-minutes: 10
-        working-directory: src
-        run: |
-          set -uo pipefail
-          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee ../analyze.log
-          RC=${PIPESTATUS[0]}
-          echo "analyze_rc=$RC"
-          if [ "$RC" -ne 0 ]; then
-            echo "::error::flutter analyze فيه أخطاء — البناء مش هيكمّل"
-            grep -E "^\s*error" ../analyze.log | head -20 || true
-            exit "$RC"
-          fi
-
       # إصدار التطبيق بيتقرا من pubspec وبيتبعت للكود بـ--dart-define.
       - name: Read APP_VERSION from pubspec
         working-directory: src
@@ -595,7 +578,12 @@ jobs:
           # (`Method not found: 'visible'`) بعد ٧ دقايق Gradle، لأن التحليل
           # ماكانش بيغطيها. `test/` مش داخل عن قصد: فيه ملفات قديمة مش
           # بتتكومبايل (دين قديم) وبتوقف التحليل لسبب مش بتاع البناء.
-          flutter analyze lib packages integration_test --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log
+          flutter analyze lib packages --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log
+          # **integration_test لوحدها بـ`dart analyze`**: `flutter analyze` مع
+          # مسارات بتحلّل المشروع كله (١٥٤٠ ملاحظة من `test/` القديم) وتفشل
+          # لسبب مش بتاعنا. `dart analyze integration_test` بيفحص مجلد البوابة
+          # بس — وده اللي بيمسك غلطة زي `Method not found: 'visible'`.
+          dart analyze integration_test 2>&1 | tee analyze-it.log
           echo "analyze ok (lib + packages + integration_test)"
 
       - name: Verify the package assets are present
