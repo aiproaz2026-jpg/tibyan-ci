@@ -1650,11 +1650,25 @@ jobs:
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
           adb shell wm size 1080x2400 || true
           adb shell wm density 480 || true
-          timeout 900 flutter test integration_test/mishkat_probe_test.dart -d emulator-5554 --reporter expanded > ../mishkat.log 2>&1 || true
-          grep -E "PROBE " ../mishkat.log || echo "PROBE_NO_LINES"
-          for n in raqaiq books qibla; do
-            adb exec-out run-as com.tibyan.app cat "code_cache/probe_${n}.png" > "../probe_${n}.png" 2>/dev/null || true
+          # **اللقطات من الـhost وقت الرن**: `flutter test` بيشيل التطبيق بعد
+          # الرن، فـ`run-as` بيرجع `unknown package` (الرن ٤٩٨٥١٢٦٤١٥٣ رجّع
+          # ٤٠ بايت لكل لقطة). التست بيطبع `PROBE ready <name>` ويستنى ٦ ثواني،
+          # واحنا بنسحب `screencap` في اللحظة دي.
+          rm -f ../probe_*.png
+          ( timeout 900 flutter test integration_test/mishkat_probe_test.dart -d emulator-5554 --reporter expanded > ../mishkat.log 2>&1 ) &
+          FT_PID=$!
+          for i in $(seq 1 600); do
+            for n in raqaiq books qibla; do
+              if [ ! -s "../probe_${n}.png" ] && grep -q "PROBE ready ${n}" ../mishkat.log 2>/dev/null; then
+                adb exec-out screencap -p > "../probe_${n}.png" || true
+                echo "CAPTURED ${n} bytes=$(stat -c%s "../probe_${n}.png" 2>/dev/null || echo 0)"
+              fi
+            done
+            kill -0 "$FT_PID" 2>/dev/null || break
+            sleep 1
           done
+          wait "$FT_PID" || true
+          grep -E "PROBE " ../mishkat.log || echo "PROBE_NO_LINES"
           ls -la ../probe_*.png 2>/dev/null || true
           adb shell wm size reset || true
           adb shell wm density reset || true
@@ -1919,6 +1933,10 @@ jobs:
           tap_verify 03-home 505 57
           # ٤..٧) شريط التنقّل السفلي (y≈907): القبلة · المشكاة · الرئيسية · الإعدادات.
           tap_verify 04-qibla 176 907
+          # **شاشة القبلة مالهاش شريط تنقّل سفلي** (قرص + درجة + شرائح)،
+          # فالدوس على y=907 بعدها بيروح على فراغ. رجوع الأول.
+          timeout 60 adb shell input keyevent 4 || echo "::warning::the back keyevent failed"
+          sleep 3
           tap_verify 05-mishkat 270 907
           tap_verify 06-home-again 456 907
           tap_verify 07-settings 87 907
