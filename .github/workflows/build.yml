@@ -1687,7 +1687,7 @@ jobs:
           FT=$!
           is_png() { [ -s "$1" ] && [ "$(head -c 8 "$1" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]; }
           for i in $(seq 1 900); do
-            for n in raqaiq books qibla; do
+            for n in rizq books qibla; do
               if ! is_png "../probe_${n}.png" && grep -q "PROBE ready ${n} " ../mishkat.log 2>/dev/null; then
                 pp=$(grep "PROBE ready ${n} " ../mishkat.log | head -1 | sed -n 's/.*path=\([^ ]*\).*/\1/p')
                 if [ -n "$pp" ]; then
@@ -1712,12 +1712,12 @@ jobs:
             grep -E "\[E\]|Error: " ../mishkat.log | head -10
             exit 1
           fi
-          grep -q "PROBE raqaiq" ../mishkat.log || { echo "::error::مفيش سطر PROBE raqaiq"; exit 1; }
+          grep -q "PROBE rizq" ../mishkat.log || { echo "::error::مفيش سطر PROBE rizq"; exit 1; }
           grep -q "PROBE books" ../mishkat.log || { echo "::error::مفيش سطر PROBE books"; exit 1; }
           grep -q "opened=true" ../mishkat.log || { echo "::error::صف ما فتحش (opened=false)"; exit 1; }
           grep -q "PROBE qibla button_found=" ../mishkat.log || { echo "::error::مفيش سطر PROBE qibla"; exit 1; }
           BAD=0
-          for f in ../probe_raqaiq.png ../probe_books.png ../probe_qibla.png; do
+          for f in ../probe_rizq.png ../probe_books.png ../probe_qibla.png; do
             if [ ! -e "$f" ]; then echo "::error::$f مش موجود"; BAD=$((BAD+1)); continue; fi
             SZ=$(stat -c%s "$f"); echo "SIZE $f $SZ"
             if [ "$SZ" -lt 20000 ]; then echo "::error::$f $SZ بايت (أقل من ٢٠ كيلو = فشل)"; BAD=$((BAD+1)); fi
@@ -1735,7 +1735,7 @@ jobs:
           path: |
             gate.log
             mishkat.log
-            probe_raqaiq.png
+            probe_rizq.png
             probe_books.png
             probe_qibla.png
             notif.txt
