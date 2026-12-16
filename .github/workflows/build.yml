@@ -1302,6 +1302,22 @@ jobs:
           done
           test -f assets/data/quran.json || { echo "::error::assets/data/quran.json is missing"; exit 1; }
 
+      - name: Let the code tree win over the asset layers
+        # من غير الخطوة دي `assets/fonts/AmiriQuran-Regular.ttf` بيبقى ناقص
+        # (الملفات دي جوه الشجرة نفسها مش في طبقات الأصول)، والـ`flutter test`
+        # بيفشل بـ"unable to locate asset entry in pubspec.yaml" قبل أي تست.
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -f ../src.tar.gz || { echo "::error::the source tarball is gone"; exit 1; }
+          rm -rf /tmp/src-assets && mkdir -p /tmp/src-assets
+          tar xzf ../src.tar.gz -C /tmp/src-assets --strip-components=1
+          test -d /tmp/src-assets/assets || { echo "::error::the code tree ships no assets/ directory"; exit 1; }
+          cp -a /tmp/src-assets/assets/. assets/
+          echo "assets files after the re-apply: $(find assets -type f | wc -l)"
+          test -f assets/fonts/AmiriQuran-Regular.ttf || { echo "::error::AmiriQuran-Regular.ttf is missing after the re-apply"; exit 1; }
+          test -f assets/data/quran.json || { echo "::error::quran.json is missing after the re-apply"; exit 1; }
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
