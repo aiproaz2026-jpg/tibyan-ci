@@ -1414,6 +1414,23 @@ jobs:
           timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done' || { echo "::error::boot never finished"; tail -60 emulator.log; exit 1; }
           adb devices -l
 
+      - name: Analyze the gate tests before running them
+        # **خطأ كومبايل في `integration_test/` كلّفنا جولتين كاملتين** (٢٠
+        # دقيقة لكل واحدة) قبل ما يبان في آخر اللوج. الفحص ده ٦٠ ثانية
+        # وبيفشل على أي `error` قبل ما الإيموليتور يبدأ.
+        timeout-minutes: 10
+        working-directory: src
+        run: |
+          set -uo pipefail
+          dart analyze integration_test > analyze-it.log 2>&1 || true
+          ERRORS=$(grep -cE '^\s*error •' analyze-it.log || true)
+          echo "INTEGRATION_TEST_ANALYZE errors=$ERRORS"
+          grep -E '^\s*error •' analyze-it.log | head -20 || true
+          if [ "$ERRORS" -ne 0 ]; then
+            echo "::error::فيه $ERRORS خطأ كومبايل في integration_test — البوابة ماتشغلتش"
+            exit 1
+          fi
+
       - name: integration_test — البوابة (دوس بالنص من جوه Flutter)
         working-directory: src
         timeout-minutes: 35
