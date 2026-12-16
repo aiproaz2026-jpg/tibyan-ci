@@ -1403,6 +1403,24 @@ jobs:
           export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
           cat grant.log 2>/dev/null || true
+          # **اسم المورد** اللي أندرويد بيستخدمه كأيقونة حالة: لازم يطلع
+          # drawable/ic_stat_tibyan مش رقم غامض. الـAPK بتاع التست لسه على
+          # الجهاز، فبنقراه من عنده.
+          APK=$(adb shell pm path com.tibyan.app 2>/dev/null | sed 's/package://' | tr -d '\r' | head -1)
+          echo "APK_ON_DEVICE=$APK"
+          if [ -n "$APK" ]; then
+            adb pull "$APK" device.apk > /dev/null 2>&1 || true
+            BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)
+            if [ -n "$BT" ] && [ -x "$BT/aapt2" ]; then
+              "$BT/aapt2" dump resources device.apk > res.txt 2>&1 || true
+              echo "--- المورد 0x7f07007d ---"
+              grep -n "0x7f07007d" res.txt | head -5 || echo "RES_ID_NOT_FOUND"
+              echo "--- كل مورد فيه ic_stat_tibyan ---"
+              grep -n "ic_stat_tibyan" res.txt | head -5 || echo "NAME_NOT_FOUND"
+            else
+              echo "NO_AAPT2"
+            fi
+          fi
           adb shell dumpsys notification --noredact > notif.txt 2>&1 || true
           echo "--- أي سطر فيه تبيان/اسم الحزمة ---"
           grep -iE "tibyan|تبيان|com.tibyan.app" notif.txt | head -20 || echo "NO_TIBYAN_NOTIFICATION"
@@ -1419,6 +1437,7 @@ jobs:
             gate.log
             notif.txt
             status_bar.png
+            res.txt
           if-no-files-found: ignore
           retention-days: 14
 
