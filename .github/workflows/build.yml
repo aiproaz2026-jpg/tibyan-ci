@@ -1407,7 +1407,7 @@ jobs:
           timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { echo "::error::sdkmanager failed"; tail -40 sdk.log; exit 1; }
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          timeout 180 bash -c 'echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" --force' > avd.log 2>&1 || { echo "::error::avdmanager failed"; tail -30 avd.log; exit 1; }
+          timeout 180 bash -c 'echo no | avdmanager create avd -n ci34 -k "system-images;android-34;google_apis;x86_64" --device "pixel_6" --force' > avd.log 2>&1 || { echo "::error::avdmanager failed"; tail -30 avd.log; exit 1; }
           sudo chmod 666 /dev/kvm || echo "::warning::could not open /dev/kvm"
           nohup emulator -avd ci34 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 8192 > emulator.log 2>&1 &
           timeout 300 adb wait-for-device || { echo "::error::no device"; tail -60 emulator.log; exit 1; }
