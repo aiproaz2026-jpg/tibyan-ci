@@ -1304,13 +1304,59 @@ jobs:
           echo "[$(date -u +%H:%M:%S)] installing the APK ($(stat -c%s "$APK") bytes)"
           timeout 900 adb install -r -t --no-streaming "$APK" 2>&1 | tee install.log || { echo "::error::adb install failed"; adb shell df -h /data || true; exit 1; }
           echo "[$(date -u +%H:%M:%S)] installed"
-          PKG=$(aapt dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
-          ACT=$(aapt dump badging "$APK" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
-          echo "package=$PKG activity=$ACT" | tee launch-target.txt
+          # `aapt` مش مضمون إنه على PATH (السطر اللي فوق بيستعمل "$BT/aapt" بالمسار).
+          # لما كان بينادي `aapt` المجرّد، PKG كان بيطلع فاضي و`am start -n "/"` بيفشل —
+          # وده اللي كان بيخلّي الإقلاع يقع قبل أي فحص. بنجرّب بالترتيب.
+          BADGING=""
+          for T in "$BT/aapt" aapt aapt2; do
+            if [ -n "$(command -v "$T" 2>/dev/null)" ] || [ -x "$T" ]; then
+              if "$T" dump badging "$APK" > badging.txt 2>/dev/null; then BADGING=badging.txt; echo "badging via $T"; break; fi
+            fi
+          done
+          if [ -z "$BADGING" ] && [ -n "$(command -v apkanalyzer 2>/dev/null)" ]; then
+            { echo "package: name='$(timeout 60 apkanalyzer manifest application-id "$APK")'";
+              echo "launchable-activity: name='$(timeout 60 apkanalyzer manifest print "$APK" | sed -n "s/.*android:name=\"\([^\"]*\..*\)\".*/\1/p" | head -1)'"; } > badging.txt 2>/dev/null && BADGING=badging.txt && echo "badging via apkanalyzer"
+          fi
+          PKG=""; ACT=""
+          if [ -n "$BADGING" ]; then
+            PKG=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$BADGING" | head -1)
+            ACT=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "$BADGING" | head -1)
+          fi
+          # الحزمة معروفة في المشروع؛ الافتراضي بيمنع `am start -n "/"` لو أي أداة فشلت.
+          [ -n "$PKG" ] || PKG=com.tibyan.app
+          echo "package=$PKG activity=$ACT badging=${BADGING:-none}" | tee launch-target.txt
           timeout 60 adb logcat -c || echo "::warning::logcat -c failed"
-          echo "[$(date -u +%H:%M:%S)] launching $PKG/$ACT"
-          timeout 300 adb shell am start -W -n "$PKG/$ACT" 2>&1 | tee start.log || { echo "::error::am start failed"; adb logcat -d | grep -iE 'FATAL|AndroidRuntime|E/flutter' | head -40 || true; exit 1; }
-          echo "[$(date -u +%H:%M:%S)] launched"
+
+          # الإقلاع: `am start` لو عندنا اسم الـactivity، وإلا `monkey` (بيدوّر على
+          # الـLAUNCHER intent بنفسه). وبعد كده بنتأكد من العملية بـ`pidof` — نجاح
+          # `am start` لوحده مش دليل إن التطبيق عايش.
+          launch() {
+            if [ -n "$ACT" ]; then
+              timeout 300 adb shell am start -W -n "$PKG/$ACT" 2>&1 | tee -a start.log
+            else
+              timeout 120 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 2>&1 | tee -a start.log
+            fi
+          }
+          alive() { [ -n "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')" ]; }
+          wait_alive() {
+            for _ in $(seq 1 24); do
+              if alive; then return 0; fi
+              sleep 5
+            done
+            return 1
+          }
+          echo "[$(date -u +%H:%M:%S)] launching $PKG/${ACT:-<monkey>}"
+          launch || echo "::warning::the first launch attempt failed; trying monkey"
+          if ! wait_alive; then
+            echo "::warning::$PKG not running after the first attempt — retrying with monkey"
+            timeout 120 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 2>&1 | tee -a start.log || true
+            if ! wait_alive; then
+              echo "::error::the app never started ($PKG)"
+              adb logcat -d | grep -iE 'FATAL|AndroidRuntime|E/flutter|Unable to start' | head -40 || true
+              exit 1
+            fi
+          fi
+          echo "[$(date -u +%H:%M:%S)] launched pid=$(adb shell pidof "$PKG" | tr -d '\r')"
           sleep 25
           adb exec-out screencap -p > shot-01-home.png
           adb shell pidof "$PKG" | tee pid.txt || true
