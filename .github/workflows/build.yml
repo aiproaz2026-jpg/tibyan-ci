@@ -509,6 +509,19 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Cache Gradle (تبعيات + wrapper)
+        # **إصلاح دائم لـ429**: كل تشغيل كان بيسحب نفس تبعيات Kotlin/Gradle من
+        # Maven Central، والمستودع ردّ 429 (Too Many Requests) مرتين ووقف
+        # جولات الجهاز قبل أي تست. الكاش بيقلل الطلبات ويسرّع كل بناء بعده.
+        timeout-minutes: 5
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/settings.gradle*') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Gradle memory for CI
         working-directory: src
         run: |
@@ -1365,6 +1378,19 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Cache Gradle (تبعيات + wrapper)
+        # **إصلاح دائم لـ429**: كل تشغيل كان بيسحب نفس تبعيات Kotlin/Gradle من
+        # Maven Central، والمستودع ردّ 429 (Too Many Requests) مرتين ووقف
+        # جولات الجهاز قبل أي تست. الكاش بيقلل الطلبات ويسرّع كل بناء بعده.
+        timeout-minutes: 5
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/settings.gradle*') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: pub get
         working-directory: src
         timeout-minutes: 15
