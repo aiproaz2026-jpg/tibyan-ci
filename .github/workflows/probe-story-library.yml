@@ -154,6 +154,7 @@ jobs:
           adb exec-out screencap -p > shot-22-story.png
 
           echo "=== 4) mushaf: is the play bar visible? ==="
+          gohome
           tap 'المصحف' 162 900
           sleep 10
           dump mushaf; show mushaf
