@@ -135,6 +135,16 @@ jobs:
           adb exec-out screencap -p > shot-21-story.png
           back; back; back
 
+          echo "=== 4) mushaf: is the play bar visible? ==="
+          tap 'المصحف' 162 900
+          sleep 10
+          dump mushaf; show mushaf
+          adb exec-out screencap -p > shot-50-mushaf.png
+          adb shell input tap 270 480; sleep 4
+          dump mushaf2; show mushaf2
+          adb exec-out screencap -p > shot-51-mushaf-after-tap.png
+          back
+
           echo "=== 3) library PDF part ==="
           tap 'كل الأقسام' 270 830
           sleep 3
