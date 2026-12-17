@@ -1,0 +1,123 @@
+name: Probe delivered APK (tasbih: scroll · reset · adhkar list)
+
+# بيشغّل **الـAPK المتسلّم نفسه** — مفيش بناء تطبيق في الملف ده خالص.
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: 'Build run that produced nibras-release (delivered APK)'
+        required: false
+        default: '49923403867'
+
+permissions:
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nibras-release
+          run-id: ${{ inputs.build_run_id || '49923403867' }}
+          github-token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+
+      - name: Boot emulator, install the delivered APK (no build)
+        run: |
+          set -euo pipefail
+          FOUND=$(find "$PWD" -name 'app-x86_64-release.apk' -type f | head -1)
+          [ -n "$FOUND" ] || FOUND=$(find "$PWD" -name '*.apk' -type f | head -1)
+          test -n "$FOUND" || { echo "::error::no APK in the artifact"; exit 1; }
+          cp "$FOUND" app-release.apk
+          echo "APK: $(stat -c%s app-release.apk) bytes · sha256=$(sha256sum app-release.apk | cut -d' ' -f1)"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { echo "::error::sdkmanager failed"; tail -30 sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n p34 -k "system-images;android-34;google_apis;x86_64" --force > avd.log 2>&1 || { echo "::error::avdmanager failed"; tail -20 avd.log; exit 1; }
+          sudo chmod 666 /dev/kvm || true
+          nohup emulator -avd p34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          adb shell wm size 540x960 || true
+          adb shell wm density 240 || true
+          timeout 900 adb install -r -t --no-streaming app-release.apk 2>&1 | tail -3
+          PKG=$(aapt dump badging app-release.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$(aapt dump badging app-release.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "package=$PKG activity=$ACT"
+          # إذن الموقع من برّه الحوار + موقع القاهرة على الإيمولاتور (للقرص)
+          adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION || true
+          adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION || true
+          adb emu geo fix 31.2089 30.0131 || true
+          adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
+          sleep 25
+          adb shell wm dismiss-keyguard || true
+          sleep 3
+          echo "FOCUS: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')"
+          adb exec-out screencap -p > shot-00-home.png
+
+      - name: Drive the tasbih screen (dumps printed for debugging)
+        run: |
+          set -uo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "ui-$1.xml" 2>/dev/null || true; }
+          show() { python3 tools_ui.py "ui-$1.xml" || true; }
+          tap() {
+            dump t
+            XY=$(python3 tools_tap.py ui-t.xml "$1" 2>/dev/null || true)
+            if [ -n "${XY:-}" ]; then echo "TAP '$1' -> $XY"; adb shell input tap $XY; else echo "TAP '$1' -> fallback $2 $3"; adb shell input tap "$2" "$3"; fi
+            sleep 2
+          }
+          back() { adb shell input keyevent 4; sleep 2; }
+
+          echo "=== open the tasbih screen ==="
+          dump home; show home
+          tap 'السبحة' 270 620
+          sleep 6
+          dump tasbih-top; show tasbih-top
+          adb exec-out screencap -p > shot-40-tasbih-top.png
+
+          echo "=== scroll to the bottom (اليوم · الإجمالي) ==="
+          adb shell input swipe 270 800 270 250 700; sleep 3
+          adb shell input swipe 270 800 270 250 700; sleep 3
+          dump tasbih-scrolled; show tasbih-scrolled
+          adb exec-out screencap -p > shot-41-tasbih-scrolled.png
+
+          echo "=== count three taps, then reset ==="
+          adb shell input tap 270 500; sleep 1
+          adb shell input tap 270 500; sleep 1
+          adb shell input tap 270 500; sleep 2
+          adb exec-out screencap -p > shot-42a-after-3-taps.png
+          tap 'تصفير' 270 760
+          sleep 3
+          dump confirm; show confirm
+          adb exec-out screencap -p > shot-42b-confirm.png
+          tap 'تصفير' 400 620
+          sleep 3
+          dump after-reset; show after-reset
+          adb exec-out screencap -p > shot-42c-after-reset.png
+
+          echo "=== adhkar list ==="
+          dump pre-adhkar; show pre-adhkar
+          tap 'الأذكار' 270 700
+          sleep 3
+          dump adhkar; show adhkar
+          adb exec-out screencap -p > shot-43-adhkar.png
+          echo "DONE shots:"; ls -la shot-*.png
+
+      - name: Upload the probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: story-library-probe
+          path: |
+            shot-*.png
+            ui-*.xml
+            emulator.log
+          if-no-files-found: warn
