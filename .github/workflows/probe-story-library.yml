@@ -163,6 +163,9 @@ jobs:
           adb shell input tap 270 480; sleep 1; adb shell input tap 270 480; sleep 4
           dump mushaf2; show mushaf2
           adb exec-out screencap -p > shot-51-mushaf-after-tap.png
+          # صفحة تانية: سحب لليسار (RTL) عشان نتأكد إن الستاتس بار فوق الزخرفة في كل الصفحات
+          adb shell input swipe 460 500 80 500 350; sleep 4
+          adb exec-out screencap -p > shot-52-mushaf-page2.png
           back
 
           echo "=== 3) library PDF part ==="
