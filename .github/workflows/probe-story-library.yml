@@ -130,21 +130,22 @@ jobs:
           back
 
           echo "=== 2) story from a section ==="
-          tap 'كل الأقسام' 270 830
+          gohome
+          tapscroll 'عرض الكل'
           sleep 3
           dump sections; show sections
-          tap 'القصص' 270 620
+          tapscroll 'القصص'
           sleep 5
           dump stories-index; show stories-index
+          adb exec-out screencap -p > shot-20-story-index.png
           taprow
           sleep 5
           dump story-section; show story-section
-          adb exec-out screencap -p > shot-20-story-section.png
+          adb exec-out screencap -p > shot-21-story-section.png
           taprow
           sleep 5
           dump story; show story
-          adb exec-out screencap -p > shot-21-story.png
-          back; back; back
+          adb exec-out screencap -p > shot-22-story.png
 
           echo "=== 4) mushaf: is the play bar visible? ==="
           tap 'المصحف' 162 900
@@ -157,9 +158,10 @@ jobs:
           back
 
           echo "=== 3) library PDF part ==="
-          tap 'كل الأقسام' 270 830
+          gohome
+          tapscroll 'عرض الكل'
           sleep 3
-          tap 'المكتبة' 270 700
+          tapscroll 'المكتبة'
           sleep 6
           dump library; show library
           adb exec-out screencap -p > shot-30-library.png
@@ -167,21 +169,22 @@ jobs:
           sleep 4
           dump book; show book
           adb exec-out screencap -p > shot-31-book.png
-          for i in $(seq 1 40); do
+          for i in $(seq 1 30); do
             dump dl
             if python3 tools_tap.py ui-dl.xml 'افتح' > /tmp/xy 2>/dev/null; then
               echo "READY at attempt $i: $(cat /tmp/xy)"; adb shell input tap $(cat /tmp/xy); break
             fi
-            if python3 tools_tap.py ui-dl.xml 'تحميل' > /tmp/xy 2>/dev/null; then
-              echo "downloading (attempt $i): $(cat /tmp/xy)"; adb shell input tap $(cat /tmp/xy)
-            elif python3 tools_tap.py ui-dl.xml 'MB' > /tmp/xy 2>/dev/null; then
-              echo "downloading MB (attempt $i): $(cat /tmp/xy)"; adb shell input tap $(cat /tmp/xy)
+            if python3 tools_tap.py ui-dl.xml 'MB' > /tmp/xy 2>/dev/null; then
+              echo "download tap (attempt $i): $(cat /tmp/xy)"; adb shell input tap $(cat /tmp/xy)
+            elif python3 tools_tap.py ui-dl.xml 'تحميل' > /tmp/xy 2>/dev/null; then
+              echo "download tap (attempt $i): $(cat /tmp/xy)"; adb shell input tap $(cat /tmp/xy)
             fi
-            sleep 6
+            sleep 8
           done
-          sleep 12
+          sleep 10
           dump pdf; show pdf
           adb exec-out screencap -p > shot-32-pdf.png
+
           echo "DONE shots:"; ls -la shot-*.png
 
       - name: Upload the probe evidence
