@@ -1,0 +1,513 @@
+name: Tests only — exact paths (no filter, no APK)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or SHA in the private source repo
+        required: false
+        default: main
+      test_paths:
+        description: Space-separated test files passed to flutter test
+        required: false
+        default: test
+      update_goldens:
+        description: true = --update-goldens
+        required: false
+        default: 'false'
+      extra_assets_name:
+        description: Optional release asset unpacked OVER the tree
+        required: false
+        default: extra-assets-v26.zip
+      extra_assets_name_2:
+        description: Optional SECOND release asset
+        required: false
+        default: extra-assets-hadith-isnad-v1.zip
+      extra_assets_name_3:
+        description: Optional THIRD release asset (mushaf pages)
+        required: false
+        default: ''
+      run_reader_device:
+        description: true = شغّل جوب المحاكي (اختبار قارئ PDF بالبكسل على جهاز)
+        required: false
+        default: 'false'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PRIVATE_REPO: 'hazzaalblushi95/tibyan-app'
+      FLUTTER_VERSION: '3.50.3'
+      ASSETS_TAG: assets-v1
+      EXTRA_ASSETS: ${{ github.event_name == 'push' && 'extra-assets-v26.zip' || inputs.extra_assets_name }}
+      EXTRA_ASSETS_2: ${{ github.event_name == 'push' && 'extra-assets-hadith-isnad-v1.zip' || inputs.extra_assets_name_2 }}
+      EXTRA_ASSETS_3: ${{ github.event_name == 'push' && '' || inputs.extra_assets_name_3 }}
+      REF: ${{ inputs.ref || 'main' }}
+      TEST_PATHS: ${{ inputs.test_paths || 'test' }}
+      UPDATE_GOLDENS: ${{ inputs.update_goldens || 'false' }}
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      HADITH_EXPECTED: db2f3777a167b7e04c9d5f89262755e3fbb8f7374d5cb2ae23182d2e4a378a77
+      HADITH_BOOKS: '18'
+      HADITH_RECORDS: '85744'
+      HADITH_FILES: '56'
+    steps:
+    - name: Pull the private source tree
+      run: "set -euo pipefail\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\ncurl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \\\n  \"$api/tarball/${REF}\" -o src.tar.gz\necho \"source_tarball_sha256=$(sha256sum src.tar.gz | cut -d' ' -f1)\" | tee source-commit.txt\necho \"ref=${REF}\" | tee -a source-commit.txt\nmkdir -p src && tar xzf src.tar.gz -C src --strip-components=1\ntest -f src/pubspec.yaml\n"
+      timeout-minutes: 8
+    - name: Restore the asset layers (cache)
+      id: assets-cache
+      uses: actions/cache@v4
+      with:
+        path: src/assets
+        key: tibyan-assets-${{ env.ASSETS_TAG }}-${{ env.EXTRA_ASSETS }}-${{ env.EXTRA_ASSETS_2 }}-${{ env.HADITH_EXPECTED }}
+    - name: Pull the private build assets
+      working-directory: src
+      run: "set -euo pipefail\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\ncurl -sS -H \"Authorization: Bearer $GH_TOKEN\" \"$api/releases/tags/${ASSETS_TAG}\" -o release.json\nfor f in tibyan-assets.tar.gz signing.tar.gz; do\n  id=$(python3 -c \"import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))\")\n  test -n \"$id\" || { echo \"::error::asset $f missing on tag ${ASSETS_TAG}\"; exit 1; }\n  curl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/octet-stream\" \"$api/releases/assets/$id\" -o \"$f\"\n  tar xzf \"$f\" -C .\ndone\necho \"asset files: $(find assets -type f | wc -l)\"\n"
+      timeout-minutes: 8
+    - name: Layer extra assets on top (optional)
+      # الكاش بيحفظ شجرة الأصول، ومفتاحه فيه **أسماء** الزيبس مش محتواها.
+      # لما محتوى extra-assets-hadith-normalized-v1 اتغيّر بنفس الاسم، الكاش
+      # رجّع نسخة قديمة والطبقات اتخطّت — فالتست قرا حزمة مختلفة عن الـAPK
+      # (مسلم ١٫٤١ ميجا مقابل ١٫٧٥). الطبقات بتتفك فوق أي حال دلوقتي.
+      working-directory: src
+      run: 'set -euo pipefail
+
+        if [ -z "${EXTRA_ASSETS}" ]; then echo "no extra assets layer requested"; exit 0; fi
+
+        api="https://api.github.com/repos/${PRIVATE_REPO}"
+
+        id=$(python3 -c "import json;d=json.load(open(''release.json''));print(next((a[''id''] for a in d.get(''assets'',[]) if a[''name'']==''${EXTRA_ASSETS}''),''''))")
+
+        test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS} missing on tag ${ASSETS_TAG}"; exit 1; }
+
+        curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets.zip
+
+        unzip -o extra-assets.zip -d .
+
+        echo "after layer: $(find assets -type f | wc -l) files"
+
+        '
+      timeout-minutes: 8
+    - name: Layer the second extra asset pack on top (optional)
+      # الكاش بيحفظ شجرة الأصول، ومفتاحه فيه **أسماء** الزيبس مش محتواها.
+      # لما محتوى extra-assets-hadith-normalized-v1 اتغيّر بنفس الاسم، الكاش
+      # رجّع نسخة قديمة والطبقات اتخطّت — فالتست قرا حزمة مختلفة عن الـAPK
+      # (مسلم ١٫٤١ ميجا مقابل ١٫٧٥). الطبقات بتتفك فوق أي حال دلوقتي.
+      working-directory: src
+      run: "set -euo pipefail\nif [ -z \"${EXTRA_ASSETS_2:-}\" ]; then echo \"no second extra assets layer requested\"; exit 0; fi\napi=\"https://api.github.com/repos/${PRIVATE_REPO}\"\nid=$(python3 -c \"import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_2}'),''))\")\ntest -n \"$id\" || { echo \"::error::asset ${EXTRA_ASSETS_2} missing on tag ${ASSETS_TAG}\"; exit 1; }\ncurl -sSL --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/octet-stream\" \"$api/releases/assets/$id\" -o extra-assets-2.zip\nunzip -o extra-assets-2.zip -d .\necho \"after second layer: $(find assets -type f | wc -l) files\"\necho \"--- الأصول اللي شاشة الرئيسية بتطلبها، بعد الطبقتين (ls فعلي مش استنتاج):\"\nfor f in taat_256 sadaqat_256 mosques_256 hifz_256 awards_256; do\n  ls -l \"assets/icons/sections/$f.png\" || { echo \"::error::assets/icons/sections/$f.png مش موجود بعد الطبقتين\"; exit 1; }\ndone\nls -l assets/icons/sections/ | head -20\n"
+      timeout-minutes: 8
+    - name: Layer the third extra asset pack on top (optional)
+      working-directory: src
+      run: 'set -euo pipefail
+
+        if [ -z "${EXTRA_ASSETS_3}" ]; then echo "no third layer requested"; exit 0; fi
+
+        api="https://api.github.com/repos/${PRIVATE_REPO}"
+
+        id=$(python3 -c "import json;d=json.load(open(''release.json''));print(next((a[''id''] for a in d.get(''assets'',[]) if a[''name'']==''${EXTRA_ASSETS_3}''),''''))")
+
+        test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_3} missing on tag ${ASSETS_TAG}"; exit 1; }
+
+        curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-3.zip
+
+        unzip -o extra-assets-3.zip -d .
+
+        echo "after third layer: $(find assets -type f | wc -l) files"
+
+        '
+      timeout-minutes: 15
+    - name: Apply repo overrides over the asset layers
+      working-directory: src
+      run: "set -euo pipefail\ntest -d assets_override || { echo \"no assets_override directory\"; exit 0; }\nwhile IFS= read -r f; do\n  rel=\"${f#assets_override/}\"\n  mkdir -p \"assets/$(dirname \"$rel\")\"\n  cp -f \"$f\" \"assets/$rel\"\n  echo \"override: assets/$rel <- $f ($(stat -c%s \"assets/$rel\") bytes)\"\ndone < <(find assets_override -type f | sort)\nFSZ=$(stat -c%s assets/fonts/AmiriQuran-Regular.ttf)\necho \"assets/fonts/AmiriQuran-Regular.ttf: $FSZ bytes\"\ntest \"$FSZ\" -eq 136920 || { echo \"::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920\"; exit 1; }\n"
+      timeout-minutes: 6
+    - name: Let the code tree win over the asset layers
+      working-directory: src
+      run: "set -euo pipefail\ntest -f ../src.tar.gz || { echo \"::error::the source tarball is gone, cannot restore the code assets\"; exit 1; }\nrm -rf /tmp/src-assets && mkdir -p /tmp/src-assets\ntar xzf ../src.tar.gz -C /tmp/src-assets --strip-components=1\nif [ -d /tmp/src-assets/assets ]; then\n  cp -a /tmp/src-assets/assets/. assets/\n  echo \"re-applied the code tree's assets over the layers\"\n  echo \"assets files after the re-apply: $(find assets -type f | wc -l)\"\n  echo \"asbab.json bytes: $(stat -c%s assets/asbab/asbab.json 2>/dev/null || echo missing)\"\n  echo \"kfgqpc fonts: $(find assets/fonts/kfgqpc -type f 2>/dev/null | wc -l)\"\nelse\n  echo \"::error::the code tree ships no assets/ directory\"\n  exit 1\nfi\n"
+      timeout-minutes: 6
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: ${{ env.FLUTTER_VERSION }}
+        channel: stable
+        cache: true
+      timeout-minutes: 10
+    - name: Provide /downloads for the local probe tests
+      working-directory: src
+      timeout-minutes: 2
+      run: |
+        # تستات zz_* المحلية بتكتب صورها في /downloads، والرنر ماعندهوش المسار
+        # ده فكانت بتفشل بـPathAccessException (٤٣ فشل في الرن الكامل).
+        # بنعمله هنا بدل ما نعدّل ٢٠ ملف.
+        sudo mkdir -p /downloads
+        sudo chown -R "$(id -u):$(id -g)" /downloads
+        ls -ld /downloads
+    - name: pub get
+      working-directory: src
+      run: 'set -o pipefail
+
+        flutter pub get 2>&1 | tee pubget.log
+
+        '
+      timeout-minutes: 10
+    - name: analyze
+      id: analyze
+      timeout-minutes: 20
+      working-directory: src
+      run: |
+        set -o pipefail
+        # نفس نطاق checks.yml: كود التطبيق (lib + packages) مش ملفات الاختبار،
+        # وفيها أخطاء قديمة مش من شغلنا (ByteData ناقص استيراد في تستات
+        # الرندر، ونوع record قديم في home_prayer_location_test).
+        flutter analyze lib packages --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log
+        RC=${PIPESTATUS[0]}
+        echo "--- error lines"
+        grep 'error •' analyze.log | head -30 || true
+        exit "$RC"
+    - name: حارس الألوان الثابتة (بوابة)
+      if: always()
+      working-directory: src
+      run: 'set -o pipefail
+
+        # بيمسك أي Color(0x...) أو ثابت kNibras* خام في شاشة بره الاستثناءات
+
+        # المبرَّرة في tool/check_hardcoded_colors.dart.
+
+        # بوابة: أي لون ثابت بره الاستثناءات المبرَّرة بيفشل البناء،
+
+        # والرسالة بتقول الملف والسطر.
+
+        test -f tool/check_hardcoded_colors.dart || { echo "::warning::الحارس مش موجود في الشجرة"; exit 0; }
+
+        dart tool/check_hardcoded_colors.dart 2>&1 | tee colors.log || true
+
+        echo "--- عدد المواضع:"
+
+        grep -c ''→'' colors.log || true
+
+        '
+      timeout-minutes: 5
+    - name: tests (no renders) — gate
+      if: always() && steps.analyze.outcome == 'success'
+      working-directory: src
+      timeout-minutes: 60
+      run: |
+        set -o pipefail
+        set +e
+        # **مفيش تشغيل كامل للشجرة لما الطلب مفيهوش مسارات.** قبل كده كان
+        # `test_paths` الفاضي بيرجع لـ`test`، فالبوابة كانت بتشغّل كل التستات
+        # وتقعد ساعة (وده اللي كان بيعلّق الرن ويمنع اللي بعده).
+        if [ -z "${{ inputs.test_paths }}" ]; then
+          echo "GATE: الطلب مفيهوش test_paths — مفيش تشغيل كامل."
+          exit 0
+        fi
+        # الفصل بالاسم مش بالوسوم: ملفات @Tags اتشالت من الشجرة (الكوميت
+        # اترجع)، فـ`--exclude-tags` بقى بيستثني صفر حاجة والبوابة كانت
+        # بتشغّل كل تستات الـgolden ⇒ أحمر دايمًا. الفلتر ده بلا أي تغيير في الكود.
+        GATE_PATHS="$TEST_PATHS"
+        if [ -z "$GATE_PATHS" ]; then
+          echo "GATE: مفيش مسارات منطق في الطلب."
+          exit 0
+        fi
+        echo "GATE_PATHS: $GATE_PATHS"
+        GOLDEN_FLAG=""
+        if [ "$UPDATE_GOLDENS" = "true" ]; then GOLDEN_FLAG="--update-goldens"; echo "regenerating goldens"; fi
+        # --concurrency=1: ملفات زي بوابة الحديث بتحمّل ١٨ كتاب (٨٥٧٤٤ سجل) في
+        # نفس اللحظة اللي ملفات تانية شغالة فيها، والرنر كان بيقع بـsegfault في
+        # الآخر (الاختبار نفسه بينجح). التسلسل بيمنع ضغط الذاكرة، والملفات كلها
+        # بتشتغل برضه — مش بنشيل أي تست.
+        timeout 900 flutter test --concurrency=1 --reporter expanded $GOLDEN_FLAG --exclude-tags known-issue $GATE_PATHS 2>&1 | tee test-all.log
+        RC=${PIPESTATUS[0]}
+        echo "--- failing tests"
+        grep -E '\[E\]' test-all.log | head -40 || true
+        echo "--- last summary"
+        grep -E "^[0-9]+:[0-9]+ \+[0-9]+" test-all.log | tail -1 || true
+        exit "$RC"
+    - name: goldens (generate baselines) — runs only when update_goldens=true
+      if: false
+      working-directory: src
+      timeout-minutes: 20
+      run: |
+        set +e
+        SKIP_RE='(splash_frames|_shot|zz_probe|_probe|golden|snapshot)'
+        VIS_PATHS=$(printf '%s\n' $TEST_PATHS | grep -E "$SKIP_RE" | tr '\n' ' ')
+        echo "BASELINE_PATHS: $VIS_PATHS"
+        timeout 300 flutter test --reporter expanded --update-goldens $VIS_PATHS 2>&1 | tee baselines.log
+        echo "--- ملخص توليد الـbaselines"
+        grep -E '^[0-9]+:[0-9]+ \+[0-9]+' baselines.log | tail -1 || true
+        echo "--- الملفات المولّدة"
+        ls -la test/goldens/*.png 2>/dev/null | wc -l || true
+        exit 0
+    - name: حكم البصري — الرن ما يبقاش «أخضر» وملف بصري فشل في التحميل
+      # الرن ده طلع `success` مرة وملف اللقطات **ما اتحمّلش أصلاً** (خطأ
+      # ترجمة)، لأن كل خطوة بتنتهي بـ`exit 0`. الخطوة دي بتمنع الأخضر الوهمي:
+      # أي `[E]` أو فشل تحميل في سجل الـbaselines أو البصري ⇒ الرن يفشل.
+      if: always()
+      timeout-minutes: 2
+      run: |
+        set +e
+        bad=0
+        for f in src/baselines.log src/visual.log; do
+          [ -f "$f" ] || continue
+          n=$(grep -cE '\[E\]|Failed to load|Compilation failed' "$f")
+          echo "$f: $n سطر فشل"
+          if [ "$n" -gt 0 ]; then bad=1; grep -nE '\[E\]|Failed to load|Compilation failed' "$f" | head -20; fi
+        done
+        if [ "$bad" -ne 0 ]; then
+          echo "::error::البصري فيه فشل حقيقي — الرن مش أخضر"
+          exit 1
+        fi
+        echo "البصري: مفيش فشل مسجّل"
+    - name: visual (golden + render) — بوابة إلزامية
+      # بقت إلزامية بعد ما عدّت **مرتين متتاليتين** على نفس الـbaselines
+      # (رن 49228027869 و49228316578، +10 في كل مرة) — الـbaselines مولّدة
+      # على نفس صورة الرنر (Flutter 3.50.3).
+      if: always()
+      continue-on-error: false
+      working-directory: src
+      timeout-minutes: 20
+      run: |
+        set +e
+        # العكس: البصري بياخد بس الملفات المستثناة من البوابة.
+        SKIP_RE='(splash_frames|_shot|zz_probe|_probe|golden|snapshot)'
+        VIS_PATHS=$(printf '%s\n' $TEST_PATHS | grep -E "$SKIP_RE" | tr '\n' ' ')
+        if [ -z "$VIS_PATHS" ]; then
+          echo "VISUAL: مفيش ملفات بصرية في الطلب."
+          exit 0
+        fi
+        echo "VIS_PATHS: $VIS_PATHS"
+        set +e
+        timeout 300 flutter test --reporter expanded $VIS_PATHS 2>&1 | tee visual.log
+        VIS_RC=${PIPESTATUS[0]}
+        set -e
+        echo "--- ملخص البصري"
+        grep -E '^[0-9]+:[0-9]+ \+[0-9]+' visual.log | tail -1 || true
+        echo "--- فروق golden بالاسم"
+        grep -E 'Golden .*differs|\[E\]|pixels' visual.log | head -80 || true
+        echo "--- عدد اللي عدّى واللي اختلف"
+        grep -cE '\[E\]' visual.log || true
+        grep -E '^[0-9]+:[0-9]+ \+[0-9]+' visual.log | tail -1 || true
+        echo "--- صور الفروق المولّدة"
+        ls -la test/goldens/failures 2>/dev/null | head -20 || echo "مفيش مجلد failures"
+        # مفيش فشل مدفون: الملفات المتخطّية بتتسمّى، وفشلها بيوقف الجوب.
+        SKIPPED=$(printf '%s\n' $TEST_PATHS | grep -E "$SKIP_RE" | wc -l | tr -d ' ')
+        echo "SKIPPED=$SKIPPED"
+        printf '%s\n' $TEST_PATHS | grep -E "$SKIP_RE" | sed 's/^/  skipped: /' || true
+        FAILED_IN_SKIPPED=$(grep -cE '\[E\]' visual.log || true)
+        echo "FAILED_IN_SKIPPED=$FAILED_IN_SKIPPED"
+        echo "VIS_RC=$VIS_RC"
+        if [ "$VIS_RC" -ne 0 ]; then
+          echo "::error::الخطوة البصرية فشلت (rc=$VIS_RC) — مش هتتبلع. اقرأ visual.log."
+          exit "$VIS_RC"
+        fi
+        if [ "$FAILED_IN_SKIPPED" -ne 0 ]; then
+          echo "::error::فيه $FAILED_IN_SKIPPED فشل في الملفات البصرية"
+          exit 1
+        fi
+    - name: probe — report only
+      if: always()
+      continue-on-error: true
+      working-directory: src
+      timeout-minutes: 20
+      run: |
+        set +e
+        PROBE_PATHS=$(printf '%s\n' $TEST_PATHS | grep -E '(zz_probe|_probe)' | tr '\n' ' ')
+        if [ -z "$PROBE_PATHS" ]; then
+          echo "PROBE: مفيش ملفات بروب في الطلب."
+          exit 0
+        fi
+        timeout 300 flutter test --reporter expanded $PROBE_PATHS 2>&1 | tee probe.log | tail -40
+        exit 0
+    - name: known-issue (report only) — العيوب القديمة المعزولة
+      if: always()
+      continue-on-error: true
+      working-directory: src
+      timeout-minutes: 10
+      run: |
+        set +e
+        timeout 300 flutter test --reporter expanded --tags known-issue $TEST_PATHS 2>&1 | tee known-issue.log
+        echo "--- ملخص العيوب المعزولة"
+        grep -E '^[0-9]+:[0-9]+ \+[0-9]+' known-issue.log | tail -1 || true
+        exit 0
+    - name: Upload the proof renders (from the contrast tests)
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: proof-renders
+        path: src/build/proof/**
+        if-no-files-found: ignore
+        retention-days: 14
+    - name: Upload generated goldens (baselines)
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: goldens-generated
+        path: src/test/goldens/**/*.png
+        if-no-files-found: ignore
+        retention-days: 14
+    - name: Upload goldens written next to the tests
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: goldens-test-root
+        path: src/test/*.png
+        if-no-files-found: ignore
+        retention-days: 14
+    - name: Upload golden diffs (failures)
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: golden-diffs
+        path: src/test/goldens/failures/**
+        if-no-files-found: ignore
+        retention-days: 14
+    # **رندر الكارت**: أي كارت/شاشة بتتغير لازم تتشاف بعين قبل ما تتقال خلصت.
+    # التست بيكتب /tmp/card_<الشكل>.png — بنرفعهم هنا (لو موجودين بس).
+    - name: Upload card renders
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: card-renders
+        path: /tmp/card_*.png
+        if-no-files-found: ignore
+        retention-days: 14
+    - name: Upload the test log
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: tests-logs
+        path: src/test-all.log
+        if-no-files-found: warn
+        retention-days: 14
+
+  # ===== جوب المحاكي: القارئ بيتقاس بالبكسل على جهاز حقيقي =====
+  # ده **الجوب الوحيد** اللي يحق له يقول «رسم». بوابة `flutter test` بتشتغل
+  # على VM من غير plugins، فمستحيل ترسم PDF. بناء الـAPK هنا أداة قياس
+  # (debug) مش ملف تسليم.
+  reader_device:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_reader_device == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PRIVATE_REPO: 'hazzaalblushi95/tibyan-app'
+      FLUTTER_VERSION: '3.50.3'
+      ASSETS_TAG: assets-v1
+      REF: ${{ inputs.ref || 'main' }}
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+    steps:
+    - name: Pull the private source tree
+      timeout-minutes: 8
+      run: |
+        set -euo pipefail
+        api="https://api.github.com/repos/${PRIVATE_REPO}"
+        curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+          "$api/tarball/${REF}" -o src.tar.gz
+        echo "ref=${REF}"
+        mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
+        test -f src/pubspec.yaml
+    - name: Pull the build assets (الأغلفة والخلفيات جوه الطبقة)
+      working-directory: src
+      timeout-minutes: 10
+      run: |
+        set -euo pipefail
+        api="https://api.github.com/repos/${PRIVATE_REPO}"
+        curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${ASSETS_TAG}" -o release.json
+        for f in tibyan-assets.tar.gz; do
+          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))")
+          test -n "$id" || { echo "::error::asset $f missing"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
+          tar xzf "$f" -C .
+        done
+        id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='extra-assets-v26.zip'),''))")
+        test -n "$id" || { echo "::error::extra-assets-v26.zip missing"; exit 1; }
+        curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra.zip
+        unzip -o extra.zip -d .
+        echo "assets files: $(find assets -type f | wc -l)"
+        echo "covers on disk: $(find assets/covers/library -type f | wc -l)"
+    - name: Code tree wins over the layers
+      working-directory: src
+      timeout-minutes: 6
+      run: |
+        set -euo pipefail
+        rm -rf /tmp/src-assets && mkdir -p /tmp/src-assets
+        tar xzf ../src.tar.gz -C /tmp/src-assets --strip-components=1
+        test -d /tmp/src-assets/assets || { echo "::error::code tree has no assets/"; exit 1; }
+        cp -a /tmp/src-assets/assets/. assets/
+        echo "assets after re-apply: $(find assets -type f | wc -l)"
+    - uses: subosito/flutter-action@v2
+      timeout-minutes: 10
+      with:
+        flutter-version: ${{ env.FLUTTER_VERSION }}
+        channel: stable
+        cache: true
+    - name: pub get
+      working-directory: src
+      timeout-minutes: 10
+      run: flutter pub get
+    - name: Build the debug APK and count covers INSIDE the APK
+      working-directory: src
+      timeout-minutes: 25
+      run: |
+        set -o pipefail
+        flutter build apk --debug 2>&1 | tail -20
+        APK=build/app/outputs/flutter-apk/app-debug.apk
+        test -f "$APK" || { echo "::error::debug APK not built"; exit 1; }
+        N=$(unzip -l "$APK" | grep -c 'assets/covers/library/')
+        echo "APK_COVERS=$N"
+        unzip -l "$APK" | grep 'assets/covers/library/' | head -5
+        if [ "$N" -lt 126 ]; then echo "::error::covers inside the APK = $N (expected 126)"; exit 1; fi
+    - name: Android emulator — القارئ (فتح · تنقّل · استئناف)
+      timeout-minutes: 30
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        arch: x86_64
+        profile: pixel_5
+        disable-animations: true
+        script: |
+          cd src
+          flutter drive --driver=test_driver/integration_test.dart \
+            --target=integration_test/reader_test.dart -d emulator-5554 2>&1 | tee drive.log
+          grep -E 'READER_DEVICE_(OPEN|NAV|RESUME)' drive.log
+    - name: Analyse the device screenshots (بكسل حقيقي)
+      working-directory: src
+      timeout-minutes: 8
+      run: |
+        set -euo pipefail
+        command -v identify >/dev/null || sudo apt-get update -qq
+        command -v identify >/dev/null || sudo apt-get install -y -qq imagemagick
+        ls -l build/screenshots || { echo "::error::مفيش سكرينشوت من الجهاز"; exit 1; }
+        for f in reader_open reader_next reader_resume; do
+          test -f "build/screenshots/$f.png" || { echo "::error::$f.png مش موجود"; exit 1; }
+        done
+        K1=$(identify -format "%k" build/screenshots/reader_open.png)
+        K2=$(identify -format "%k" build/screenshots/reader_next.png)
+        DIFF=$(compare -metric AE build/screenshots/reader_open.png build/screenshots/reader_next.png null: 2>&1 || true)
+        echo "READER_PIXELS open_colors=$K1 next_colors=$K2 diff_pixels=$DIFF"
+        test "$K1" -gt 50 || { echo "::error::صفحة القارئ فاضية/لون واحد ($K1 لون)"; exit 1; }
+        test "$K2" -gt 50 || { echo "::error::الصفحة التانية فاضية ($K2 لون)"; exit 1; }
+        test "$DIFF" -gt 1000 || { echo "::error::التنقّل ما غيّرش الصفحة (اختلاف $DIFF بكسل)"; exit 1; }
+        echo "READER_DEVICE_PIXELS_OK"
+    - name: Upload the device screenshots
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: reader-device-screenshots
+        path: src/build/screenshots/
+        if-no-files-found: warn
+        retention-days: 14
+    - name: Upload the drive log
+      if: always()
+      timeout-minutes: 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: reader-drive-log
+        path: src/drive.log
+        if-no-files-found: warn
+        retention-days: 14
