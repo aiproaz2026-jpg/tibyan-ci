@@ -139,18 +139,16 @@ jobs:
           adb shell input tap 270 500; sleep 1
           adb shell input tap 270 500; sleep 2
           adb exec-out screencap -p > shot-42a-after-3-taps.png
-          tap 'تصفير' 270 760
-          sleep 3
-          dump confirm; show confirm
-          adb exec-out screencap -p > shot-42b-confirm.png
-          tap 'تصفير' 400 620
-          sleep 3
+          dump dlg
+          XY=$(python3 tools_tap.py ui-dlg.xml 'تصفير' --last 2>/dev/null || true)
+          if [ -n "${XY:-}" ]; then echo "confirm reset at $XY"; adb shell input tap $XY; else echo "no dialog button"; adb shell input tap 400 620; fi
+          sleep 4
           dump after-reset; show after-reset
           adb exec-out screencap -p > shot-42c-after-reset.png
 
           echo "=== adhkar list ==="
           dump pre-adhkar; show pre-adhkar
-          tap 'الأذكار' 270 700
+          tap 'الذكر' 400 158
           sleep 3
           dump adhkar; show adhkar
           adb exec-out screencap -p > shot-43-adhkar.png

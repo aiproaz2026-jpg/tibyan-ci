@@ -52,14 +52,19 @@ def main() -> int:
         print('%d %d' % (rows[0][1], rows[0][0]))
         return 0
 
+    hits = []
     for n in nodes:
         text = (n.get('text') or '') + ' ' + (n.get('content-desc') or '')
         if needle in text:
             c = center(n)
             if c:
-                print('%d %d' % (c[0], c[1]))
-                return 0
-    return 1
+                hits.append(c)
+    if not hits:
+        return 1
+    # --last: آخر تطابق (الحوارات بتترسم آخر الشجرة، فده بيختار زرار الحوار)
+    c = hits[-1] if '--last' in sys.argv else hits[0]
+    print('%d %d' % (c[0], c[1]))
+    return 0
 
 
 if __name__ == '__main__':
