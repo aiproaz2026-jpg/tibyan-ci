@@ -654,6 +654,10 @@ jobs:
         run: |
           python3 tools/verify_story_sources.py .
 
+      # ⚠️ قاعدة (الأب، ١٧ ديسمبر): قايمة ملفات البوابة **تتولّد** من `test/`
+      # (كل ملف مش بيستخدم `toImage`/`matchesGoldenFile`) — **ممنوع تتكتب بالإيد**.
+      # السبب: القايمة اليدوية كانت ١٩ ملف من ٤٩٧ = ٤٪ تغطية، والبوابة «عدّت»
+      # وهي مش شغّالة ٤٧٨ ملف. الفجوة دي هي اللي خلّت غلطة توصل للمستخدم.
       - name: Test gate (blocking)
         timeout-minutes: 45
         continue-on-error: ${{ inputs.gate_mode == 'report' }}
