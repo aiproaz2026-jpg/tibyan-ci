@@ -52,6 +52,7 @@ jobs:
           ACT=$(aapt dump badging app-release.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
           echo "package=$PKG activity=$ACT"
           # إذن الموقع من برّه الحوار + موقع القاهرة على الإيمولاتور (للقرص)
+          adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
           adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION || true
           adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION || true
           adb emu geo fix 31.2089 30.0131 || true
@@ -60,6 +61,16 @@ jobs:
           adb shell wm dismiss-keyguard || true
           sleep 3
           echo "FOCUS: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')"
+          # حوارات النظام (إذن الإشعارات) بتمنع أي دوسة — نقفلها بالاسم
+          for i in $(seq 1 6); do
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+            adb shell cat /sdcard/ui.xml > ui-boot.xml 2>/dev/null || true
+            XY=$(python3 tools_tap.py ui-boot.xml 'Allow' 2>/dev/null || true)
+            [ -n "$XY" ] || XY=$(python3 tools_tap.py ui-boot.xml 'السماح' 2>/dev/null || true)
+            [ -n "$XY" ] || XY=$(python3 tools_tap.py ui-boot.xml 'OK' 2>/dev/null || true)
+            if [ -n "$XY" ]; then echo "dismiss dialog at $XY"; adb shell input tap $XY; sleep 3; else break; fi
+          done
+          sleep 6
           adb exec-out screencap -p > shot-00-home.png
 
       - name: Drive the three screens (dumps printed for debugging)
