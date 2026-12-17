@@ -71,6 +71,23 @@ jobs:
             if [ -n "$XY" ]; then echo "dismiss dialog at $XY"; adb shell input tap $XY; sleep 3; else break; fi
           done
           sleep 6
+          # شاشة الترحيب: «دخول كضيف» — من غيرها مفيش أي تنقّل
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+          adb shell cat /sdcard/ui.xml > ui-welcome.xml 2>/dev/null || true
+          XY=$(python3 tools_tap.py ui-welcome.xml 'دخول كضيف' 2>/dev/null || true)
+          if [ -n "$XY" ]; then echo "guest login at $XY"; adb shell input tap $XY; else echo "no guest button found"; fi
+          sleep 12
+          # أي شاشة تعريف بعد الدخول: تخطي/التالي
+          for i in $(seq 1 5); do
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+            adb shell cat /sdcard/ui.xml > ui-onboard.xml 2>/dev/null || true
+            XY=$(python3 tools_tap.py ui-onboard.xml 'تخطي' 2>/dev/null || true)
+            [ -n "$XY" ] || XY=$(python3 tools_tap.py ui-onboard.xml 'التالي' 2>/dev/null || true)
+            [ -n "$XY" ] || XY=$(python3 tools_tap.py ui-onboard.xml 'ابدأ' 2>/dev/null || true)
+            if [ -n "$XY" ]; then echo "onboarding tap at $XY"; adb shell input tap $XY; sleep 3; else break; fi
+          done
+          sleep 8
+          echo "FOCUS2: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')"
           adb exec-out screencap -p > shot-00-home.png
 
       - name: Drive the tasbih screen (dumps printed for debugging)
