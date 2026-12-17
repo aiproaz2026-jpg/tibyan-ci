@@ -1,4 +1,4 @@
-name: Probe delivered APK (tasbih: scroll · reset · adhkar list)
+name: Probe delivered APK (tasbih — scroll, reset, adhkar list)
 
 # بيشغّل **الـAPK المتسلّم نفسه** — مفيش بناء تطبيق في الملف ده خالص.
 on:
