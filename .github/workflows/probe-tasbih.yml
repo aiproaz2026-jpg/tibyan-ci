@@ -140,8 +140,8 @@ jobs:
           adb shell input tap 270 500; sleep 2
           adb exec-out screencap -p > shot-42a-after-3-taps.png
           dump dlg; show dlg
-          # زرار «تصفير» جوّه الحوار (تحت-شمال). الإحداثيات من اللقطة المقاسة.
-          adb shell input tap 143 607
+          XY=$(python3 tools_tap.py ui-dlg.xml 'تصفير' --y-gt 350 2>/dev/null || true)
+          if [ -n "${XY:-}" ]; then echo "confirm reset at $XY"; adb shell input tap $XY; else echo "no dialog button"; adb shell input tap 143 607; fi
           sleep 4
           dump after-reset; show after-reset
           adb exec-out screencap -p > shot-42c-after-reset.png

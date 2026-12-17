@@ -62,6 +62,12 @@ def main() -> int:
     if not hits:
         return 1
     # --last: آخر تطابق (الحوارات بتترسم آخر الشجرة، فده بيختار زرار الحوار)
+    if '--y-lt' in sys.argv:
+        lim = int(sys.argv[sys.argv.index('--y-lt') + 1])
+        hits = [h for h in hits if h[1] < lim] or hits
+    if '--y-gt' in sys.argv:
+        lim = int(sys.argv[sys.argv.index('--y-gt') + 1])
+        hits = [h for h in hits if h[1] > lim] or hits
     c = hits[-1] if '--last' in sys.argv else hits[0]
     print('%d %d' % (c[0], c[1]))
     return 0
