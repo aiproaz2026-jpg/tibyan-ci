@@ -1,0 +1,147 @@
+name: Probe delivered APK (story · library PDF · qibla dial)
+
+# بيشغّل **الـAPK المتسلّم نفسه** — مفيش بناء تطبيق في الملف ده خالص.
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: 'Build run that produced nibras-release (delivered APK)'
+        required: false
+        default: '49923403867'
+
+permissions:
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nibras-release
+          run-id: ${{ inputs.build_run_id || '49923403867' }}
+          github-token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+
+      - name: Boot emulator, install the delivered APK (no build)
+        run: |
+          set -euo pipefail
+          FOUND=$(find "$PWD" -name 'app-x86_64-release.apk' -type f | head -1)
+          [ -n "$FOUND" ] || FOUND=$(find "$PWD" -name '*.apk' -type f | head -1)
+          test -n "$FOUND" || { echo "::error::no APK in the artifact"; exit 1; }
+          cp "$FOUND" app-release.apk
+          echo "APK: $(stat -c%s app-release.apk) bytes · sha256=$(sha256sum app-release.apk | cut -d' ' -f1)"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { echo "::error::sdkmanager failed"; tail -30 sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n p34 -k "system-images;android-34;google_apis;x86_64" --force > avd.log 2>&1 || { echo "::error::avdmanager failed"; tail -20 avd.log; exit 1; }
+          sudo chmod 666 /dev/kvm || true
+          nohup emulator -avd p34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          adb shell wm size 540x960 || true
+          adb shell wm density 240 || true
+          timeout 900 adb install -r -t --no-streaming app-release.apk 2>&1 | tail -3
+          PKG=$(aapt dump badging app-release.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$(aapt dump badging app-release.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "package=$PKG activity=$ACT"
+          # إذن الموقع من برّه الحوار + موقع القاهرة على الإيمولاتور (للقرص)
+          adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION || true
+          adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION || true
+          adb emu geo fix 31.2089 30.0131 || true
+          adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
+          sleep 25
+          adb shell wm dismiss-keyguard || true
+          sleep 3
+          echo "FOCUS: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')"
+          adb exec-out screencap -p > shot-00-home.png
+
+      - name: Drive the three screens (dumps printed for debugging)
+        run: |
+          set -uo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "ui-$1.xml" 2>/dev/null || true; }
+          show() { python3 tools_ui.py "ui-$1.xml" || true; }
+          tap() {
+            dump t
+            XY=$(python3 tools_tap.py ui-t.xml "$1" 2>/dev/null || true)
+            if [ -n "${XY:-}" ]; then echo "TAP '$1' -> $XY"; adb shell input tap $XY; else echo "TAP '$1' -> fallback $2 $3"; adb shell input tap "$2" "$3"; fi
+            sleep 2
+          }
+          taprow() {
+            dump r
+            XY=$(python3 tools_tap.py ui-r.xml --first-row 2>/dev/null || true)
+            if [ -n "${XY:-}" ]; then echo "TAPROW -> $XY"; adb shell input tap $XY; else echo "TAPROW fallback 270 320"; adb shell input tap 270 320; fi
+            sleep 2
+          }
+          back() { adb shell input keyevent 4; sleep 2; }
+
+          echo "=== 1) qibla dial (permission granted + Cairo fix) ==="
+          dump home; show home
+          tap 'القبلة' 378 900
+          sleep 10
+          adb exec-out screencap -p > shot-10-qibla-dial.png
+          dump qibla; show qibla
+          back
+
+          echo "=== 2) story from a section ==="
+          tap 'كل الأقسام' 270 830
+          sleep 3
+          dump sections; show sections
+          tap 'القصص' 270 620
+          sleep 5
+          dump stories-index; show stories-index
+          taprow
+          sleep 5
+          dump story-section; show story-section
+          adb exec-out screencap -p > shot-20-story-section.png
+          taprow
+          sleep 5
+          dump story; show story
+          adb exec-out screencap -p > shot-21-story.png
+          back; back; back
+
+          echo "=== 3) library PDF part ==="
+          tap 'كل الأقسام' 270 830
+          sleep 3
+          tap 'المكتبة' 270 700
+          sleep 6
+          dump library; show library
+          adb exec-out screencap -p > shot-30-library.png
+          taprow
+          sleep 4
+          dump book; show book
+          adb exec-out screencap -p > shot-31-book.png
+          for i in $(seq 1 40); do
+            dump dl
+            if python3 tools_tap.py ui-dl.xml 'افتح' > /tmp/xy 2>/dev/null; then
+              echo "READY at attempt $i: $(cat /tmp/xy)"; adb shell input tap $(cat /tmp/xy); break
+            fi
+            if python3 tools_tap.py ui-dl.xml 'تحميل' > /tmp/xy 2>/dev/null; then
+              echo "downloading (attempt $i): $(cat /tmp/xy)"; adb shell input tap $(cat /tmp/xy)
+            elif python3 tools_tap.py ui-dl.xml 'MB' > /tmp/xy 2>/dev/null; then
+              echo "downloading MB (attempt $i): $(cat /tmp/xy)"; adb shell input tap $(cat /tmp/xy)
+            fi
+            sleep 6
+          done
+          sleep 12
+          dump pdf; show pdf
+          adb exec-out screencap -p > shot-32-pdf.png
+          echo "DONE shots:"; ls -la shot-*.png
+
+      - name: Upload the probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: story-library-probe
+          path: |
+            shot-*.png
+            ui-*.xml
+            emulator.log
+          if-no-files-found: warn
