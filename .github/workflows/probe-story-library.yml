@@ -160,7 +160,7 @@ jobs:
           dump mushaf; show mushaf
           adb exec-out screencap -p > shot-50-mushaf.png
           # ضغطة واحدة بتخفي الكروم، **ضغطتين بتظهره** (كود الشاشة: taps<2 = إخفاء)
-          adb shell input tap 270 480; sleep 1; adb shell input tap 270 480; sleep 4
+          adb shell "input tap 270 480; input tap 270 480"; sleep 4
           dump mushaf2; show mushaf2
           adb exec-out screencap -p > shot-51-mushaf-after-tap.png
           # صفحة تانية: سحب لليسار (RTL) عشان نتأكد إن الستاتس بار فوق الزخرفة في كل الصفحات
