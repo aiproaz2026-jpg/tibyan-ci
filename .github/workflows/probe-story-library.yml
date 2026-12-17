@@ -102,11 +102,22 @@ jobs:
             if [ -n "${XY:-}" ]; then echo "TAP '$1' -> $XY"; adb shell input tap $XY; else echo "TAP '$1' -> fallback $2 $3"; adb shell input tap "$2" "$3"; fi
             sleep 2
           }
-          taprow() {
-            dump r
-            XY=$(python3 tools_tap.py ui-r.xml --first-row 2>/dev/null || true)
-            if [ -n "${XY:-}" ]; then echo "TAPROW -> $XY"; adb shell input tap $XY; else echo "TAPROW fallback 270 320"; adb shell input tap 270 320; fi
-            sleep 2
+          tapscroll() {
+            for k in 1 2 3 4 5 6 7; do
+              dump s
+              XY=$(python3 tools_tap.py ui-s.xml "$1" 2>/dev/null || true)
+              if [ -n "${XY:-}" ]; then echo "TAPSCROLL '$1' -> $XY (scroll $k)"; adb shell input tap $XY; sleep 3; return 0; fi
+              adb shell input swipe 270 760 270 300 500; sleep 2
+            done
+            echo "TAPSCROLL '$1' -> NOT FOUND"; return 1
+          }
+          gohome() {
+            for k in 1 2 3 4 5; do
+              dump h
+              if python3 tools_tap.py ui-h.xml 'الرئيسية' >/dev/null 2>&1; then echo "at home"; return 0; fi
+              adb shell input keyevent 4; sleep 2
+            done
+            echo "could not reach home"; return 1
           }
           back() { adb shell input keyevent 4; sleep 2; }
 
