@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      # الـaction المحلية لازم تكون في الـworkspace.
+      - uses: actions/checkout@v4
       # الـaction دي هي المصدر الوحيد للتركيب والأرقام. مفيش نسخة تانية من
       # خطوات الطبقات هنا (قرار ١٩ ديسمبر ٢٠٢٦).
       - name: setup-assets (source tree + layers + fingerprints + numbers)
