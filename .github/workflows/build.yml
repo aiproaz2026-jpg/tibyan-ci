@@ -1432,6 +1432,7 @@ jobs:
             apk-signer.txt
             src/apk-inventory-*.tsv
             src/hadith-inventory-*.tsv
+            layer-diff-*.txt
           if-no-files-found: error
           retention-days: 30
 
