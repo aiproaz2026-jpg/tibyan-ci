@@ -92,20 +92,22 @@ jobs:
           rm -rf "$hist"
           git clone --quiet --filter=blob:none --no-checkout \
             "https://x-access-token:${GH_TOKEN}@github.com/${PRIVATE_REPO}.git" "$hist"
-          git -C "$hist" rev-parse HEAD > head.txt
-          cat head.txt
-          python3 - "$zip" "$hist" > untracked-layer1.txt <<'PY'
+          git -C "$hist" fetch --quiet --filter=blob:none origin '+refs/heads/*:refs/remotes/origin/*'
+          SHA=$(git -C "$hist" rev-parse "${SOURCE_REF}^{commit}") || { echo "::error::SOURCE_REF ${SOURCE_REF} مش موجود في الريبو"; exit 1; }
+          test -n "$SHA" || { echo "::error::مش قادر أحدد كوميت المصدر"; exit 1; }
+          echo "history measured against: $SHA"
+          python3 - "$zip" "$hist" "$SHA" > untracked-layer1.txt <<'PY'
           import subprocess, sys, zipfile
-          zpath, hist = sys.argv[1], sys.argv[2]
+          zpath, hist, rev = sys.argv[1], sys.argv[2], sys.argv[3]
           with zipfile.ZipFile(zpath) as z:
               names = [i.filename for i in z.infolist() if not i.is_dir()]
           untracked = []
           for n in names:
-              r = subprocess.run(['git', '-C', hist, 'log', '-1', '--format=%cI', '--', n],
+              r = subprocess.run(['git', '-C', hist, 'log', '-1', '--format=%cI', rev, '--', n],
                                  capture_output=True, text=True).stdout.strip()
               if not r:
                   untracked.append(n)
-          print('layer 1: files=%d untracked_in_git=%d' % (len(names), len(untracked)))
+          print('layer 1 (against %s): files=%d untracked_in_git=%d' % (rev, len(names), len(untracked)))
           for n in sorted(untracked):
               print('   UNTRACKED ' + n)
           PY

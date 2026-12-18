@@ -81,6 +81,28 @@ jobs:
           echo "AmiriQuran-Regular.ttf: $FSZ bytes"
           test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
           echo "asset files: $(find assets -type f | wc -l)"
+      - name: Layer 4 — hadith grades v11b (after the code tree wins)
+        timeout-minutes: 15
+        working-directory: src
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          f=extra-assets-hadith-grades-v11b.zip
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/assets-v1" -o release.json
+          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))")
+          test -n "$id" || { echo "::error::asset $f missing on assets-v1"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
+          unzip -o -q "$f" -d .
+          # **بعد «الشجرة تكسب» بالظبط**: الملف ده متتبَّع في الريبو (v7b)، فلو
+          # الطبقة اتطبّقت قبله بيرجع v7b والتست بيفشل على بصمة غلط.
+          F=assets/hadith/grades_final.jsonl
+          test -f "$F" || { echo "::error::$F مش موجود بعد الطبقة الرابعة"; exit 1; }
+          BYTES=$(stat -c%s "$F")
+          SHA=$(sha256sum "$F" | cut -c1-8)
+          ROWS=$(wc -l < "$F")
+          echo "grades_final.jsonl: bytes=$BYTES sha=$SHA rows=$ROWS"
+          test "$BYTES" -eq 11576920 || { echo "::error::grades_final.jsonl $BYTES bytes, expected 11576920 — الطبقة الرابعة مش متطبّقة"; exit 1; }
+          case "$SHA" in 379f9d87*) ;; *) echo "::error::sha256 prefix $SHA, expected 379f9d87"; exit 1;; esac
       - name: Dependencies
         timeout-minutes: 20
         working-directory: src
