@@ -7,7 +7,7 @@ on:
       build_run_id:
         description: 'Build run that produced nibras-release (delivered APK)'
         required: false
-        default: '50361396648'
+        default: '50372762454'
 
 permissions:
   actions: read
