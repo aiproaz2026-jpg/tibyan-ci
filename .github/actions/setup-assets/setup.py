@@ -342,7 +342,7 @@ for base, _, files in os.walk(src_assets):
     os.makedirs(target, exist_ok=True)
     for f in files:
         shutil.copyfile(os.path.join(base, f), os.path.join(target, f))
-say('assets files after the re-apply: %d' % count_files(dst_assets))
+say('assets files after overrides and the re-apply: %d' % count_files(dst_assets))
 shutil.rmtree(tmp, ignore_errors=True)
 
 # ─────────────────────────── ٧) الطبقة الرابعة ───────────────────────────
@@ -363,10 +363,19 @@ if 'layer4' in LAYERS:
     extract(name, path)
     got = sha256_of(tree_path)
     rows = sum(1 for _ in open(tree_path, 'rb'))
-    say('grades_final.jsonl: bytes=%d sha=%s rows=%d' % (os.path.getsize(tree_path), got, rows))
-    if got != spec['sha256']:
-        fail('grades_final.jsonl بعد الطبقة الرابعة sha256=%s، والجدول بيقول %s' % (got, spec['sha256']))
-    say('layer 4 applied: the tree file equals the layer file')
+    nbytes = os.path.getsize(tree_path)
+    say('grades_final.jsonl: bytes=%d sha=%s rows=%d' % (nbytes, got, rows))
+    # **المحتوى المفروض من الجدول** (بصمة الملف جوه الحزمة، مش بصمة الحزمة نفسها).
+    want = spec.get('content')
+    if not want:
+        fail('%s معرّفة layer4 من غير content في %s — البصمة المفروضة ناقصة' % (name, TABLE))
+    if nbytes != want['bytes']:
+        fail('grades_final.jsonl %d بايت، والجدول بيقول %d' % (nbytes, want['bytes']))
+    if got != want['sha256']:
+        fail('grades_final.jsonl sha256=%s، والجدول بيقول %s' % (got, want['sha256']))
+    if 'rows' in want and rows != want['rows']:
+        fail('grades_final.jsonl %d صف، والجدول بيقول %d' % (rows, want['rows']))
+    say('layer 4 applied: bytes+sha+rows مطابقة للجدول')
 
 say('assets files after everything: %d' % count_files(dst_assets))
 
