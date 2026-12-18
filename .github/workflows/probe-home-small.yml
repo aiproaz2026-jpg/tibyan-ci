@@ -7,7 +7,7 @@ on:
       build_run_id:
         description: 'Build run that produced nibras-release (delivered APK)'
         required: false
-        default: '50269126162'
+        default: '50361396648'
 
 permissions:
   actions: read
@@ -114,6 +114,16 @@ jobs:
           adb shell input swipe 160 450 160 150 900; sleep 3
           adb exec-out screencap -p > shot-64-prayer-card-x1.5c.png
           dump prayer; show prayer
+          # **نفس السكرول على تكبير ١٫٠** — عشان المقارنة تبقى على نفس الموضع.
+          adb shell settings put system font_scale 1.0 || true
+          sleep 3
+          adb shell input swipe 160 450 160 120 900; sleep 3
+          adb shell input swipe 160 450 160 120 900; sleep 3
+          adb shell input swipe 160 450 160 150 900; sleep 3
+          dump grid10; show grid10
+          adb exec-out screencap -p > shot-65-grid-x1.0.png
+          adb shell input swipe 160 450 160 120 900; sleep 3
+          adb exec-out screencap -p > shot-66-grid-x1.0b.png
           echo DONE; ls -la shot-*.png
 
       - name: Upload the probe evidence
