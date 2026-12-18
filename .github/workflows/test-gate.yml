@@ -5,6 +5,10 @@ on:
       source_ref:
         required: true
         default: 'prayer-fix'
+      update_goldens_for:
+        description: 'Optional: space-separated test files to run with --update-goldens (no gate)'
+        required: false
+        default: ''
 permissions:
   contents: read
 env:
@@ -81,7 +85,31 @@ jobs:
         timeout-minutes: 20
         working-directory: src
         run: flutter pub get
+      - name: Update goldens (only when asked)
+        if: ${{ inputs.update_goldens_for != '' }}
+        timeout-minutes: 40
+        working-directory: src
+        run: |
+          set -o pipefail
+          flutter test --update-goldens ${{ inputs.update_goldens_for }} 2>&1 | tee goldens.log
+          echo "--- produced goldens:"
+          ls -la test/goldens/*.png 2>/dev/null | tail -20 || true
+          find test -name '*.png' -newermt '-15 minutes' | sort | tee goldens-new.txt
+          test -s goldens-new.txt || { echo "::error::no golden was produced"; exit 1; }
+
+      - name: Upload the goldens
+        if: ${{ inputs.update_goldens_for != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: goldens
+          path: |
+            src/test/**/*.png
+            src/goldens-new.txt
+            src/goldens.log
+          if-no-files-found: error
+
       - name: Run the generated gate
+        if: ${{ inputs.update_goldens_for == '' }}
         timeout-minutes: 150
         working-directory: src
         run: |
