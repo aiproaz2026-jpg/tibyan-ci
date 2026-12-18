@@ -95,12 +95,13 @@ jobs:
           set -uo pipefail
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
           dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "ui-$1.xml" 2>/dev/null || true; }
-          show() { python3 tools_ui.py "ui-$1.xml" || true; }
-          tap() {
-            dump t
-            XY=$(python3 tools_tap.py ui-t.xml "$1" 2>/dev/null || true)
-            if [ -n "${XY:-}" ]; then echo "TAP '$1' -> $XY"; adb shell input tap $XY; else echo "TAP '$1' -> NOT FOUND"; fi
-            sleep 2
+          texts() { python3 - "ui-$1.xml" <<'PY2'
+          import re,sys
+          try: d=open(sys.argv[1],encoding='utf-8').read()
+          except Exception: print('(no dump)'); raise SystemExit
+          t=[x for x in re.findall(r'text="([^"]+)"',d) if x.strip()]
+          print(' | '.join(t))
+          PY2
           }
           tapscroll() {
             for k in 1 2 3 4 5 6 7; do
@@ -111,31 +112,35 @@ jobs:
             done
             echo "TAPSCROLL '$1' -> NOT FOUND"; return 1
           }
-          nums() { python3 tools_ui.py "ui-$1.xml" 2>/dev/null | grep -oE '[٠-٩0-9]+' | tr '\n' ' '; }
 
-          dump home; show home
+          dump home
           tapscroll 'المسبحة'
           sleep 6
-          dump tb0; show tb0
-          echo "TASBIH_BEFORE nums=$(nums tb0)"
+          dump tb0
+          echo "TASBIH_BEFORE: $(texts tb0)"
           adb exec-out screencap -p > shot-70-tasbih-before.png
 
           echo "=== three taps on the counter ==="
-          for i in 1 2 3; do adb shell input tap 270 620; sleep 1; done
+          for i in 1 2 3; do adb shell input tap 270 470; sleep 1; done
           sleep 2
-          dump tb3; show tb3
-          echo "TASBIH_AFTER_3 nums=$(nums tb3)"
+          dump tb3
+          echo "TASBIH_AFTER_3: $(texts tb3)"
           adb exec-out screencap -p > shot-71-tasbih-after-3.png
 
-          echo "=== open the reset dialog ==="
-          tap 'تصفير العدّاد'
-          dump tbdlg; show tbdlg
+          echo "=== open the reset dialog (top-left button) ==="
+          XY=$(python3 tools_tap.py ui-tb3.xml 'تصفير' --y-lt 200 2>/dev/null || true)
+          if [ -n "${XY:-}" ]; then echo "OPEN_DIALOG at $XY"; adb shell input tap $XY; else echo "OPEN_DIALOG -> NOT FOUND"; fi
+          sleep 3
+          dump tbdlg
+          echo "TASBIH_DIALOG: $(texts tbdlg)"
           adb exec-out screencap -p > shot-72-tasbih-dialog.png
-          XY=$(python3 tools_tap.py ui-tbdlg.xml 'تصفير' 2>/dev/null || true)
-          if [ -n "${XY:-}" ]; then echo "CONFIRM at $XY"; adb shell input tap $XY; else echo "CONFIRM -> NOT FOUND in dialog"; fi
+
+          echo "=== confirm inside the dialog (button is low on the screen) ==="
+          XY=$(python3 tools_tap.py ui-tbdlg.xml 'تصفير' --y-gt 500 2>/dev/null || true)
+          if [ -n "${XY:-}" ]; then echo "CONFIRM at $XY"; adb shell input tap $XY; else echo "CONFIRM -> NOT FOUND"; fi
           sleep 4
-          dump tbr; show tbr
-          echo "TASBIH_AFTER_RESET nums=$(nums tbr)"
+          dump tbr
+          echo "TASBIH_AFTER_RESET: $(texts tbr)"
           adb exec-out screencap -p > shot-73-tasbih-after-reset.png
           echo DONE; ls -la shot-7*.png
 
