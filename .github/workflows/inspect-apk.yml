@@ -1,0 +1,49 @@
+name: Inspect a built APK (grades file inside the APK)
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: 'Build run that produced nibras-release'
+        required: true
+        default: '50273290884'
+permissions:
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nibras-release
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Read the grades file from inside the APK
+        run: |
+          set -euo pipefail
+          APK=$(find "$PWD" -name 'app-arm64-v8a-release.apk' | head -1)
+          test -n "$APK" || { echo "::error::no apk"; exit 1; }
+          echo "APK bytes: $(stat -c%s "$APK")"
+          echo "sha256: $(sha256sum "$APK" | cut -d' ' -f1)"
+          echo "--- entry sizes (uncompressed / compressed) from the APK index"
+          unzip -v "$APK" | grep 'grades_final.jsonl' || echo "grades entry not found"
+          unzip -p "$APK" assets/flutter_assets/assets/hadith/grades_final.jsonl > /tmp/grades.jsonl
+          echo "extracted bytes: $(stat -c%s /tmp/grades.jsonl)"
+          echo "extracted sha256: $(sha256sum /tmp/grades.jsonl | cut -d' ' -f1)"
+          python3 - <<'PY'
+          import json, collections
+          n=inh=weak=wsw=unver=bad=0
+          g=collections.Counter()
+          for line in open('/tmp/grades.jsonl', encoding='utf-8'):
+              line=line.strip()
+              if not line: continue
+              try: r=json.loads(line)
+              except Exception: bad+=1; continue
+              n+=1
+              if r.get('inherited') is True: inh+=1
+              if r.get('weakMatch') is True: weak+=1
+              if 'weakMatchSharedWords' in r: wsw+=1
+              if 'matchUnverified' in r: unver+=1
+              if r.get('grade'): g[r['grade']]+=1
+          print('FROM_APK rows=%d inherited=%d weakMatch=%d weakMatchSharedWords=%d matchUnverified=%d bad=%d mutafaq=%d' % (n,inh,weak,wsw,unver,bad,g.get('متفق عليه',0)))
+          PY
