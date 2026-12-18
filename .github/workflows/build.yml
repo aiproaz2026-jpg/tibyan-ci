@@ -408,24 +408,25 @@ jobs:
               path = zips.get(idx)
               if not path or not os.path.exists(path):
                   print(f'layer {idx} ({name}): zip not present in the workspace, skipped'); continue
-              files = over = 0
+              files = over = diff = 0
               names = []
               with zipfile.ZipFile(path) as z:
                   for info in z.infolist():
                       if info.is_dir(): continue
                       files += 1
                       if not os.path.exists(info.filename): continue
+                      over += 1
                       with z.open(info) as f:
                           zs = hashlib.sha256(f.read()).hexdigest()
                       with open(info.filename, 'rb') as f:
                           ts = hashlib.sha256(f.read()).hexdigest()
                       if zs != ts:
-                          over += 1
+                          diff += 1
                           if len(names) < 10: names.append(info.filename)
-              print(f'layer {idx} ({name}): files={files} overridden_by_code_tree={over}')
-              for n in names: print('   repo wins over layer:', n)
-              if over and str(idx) in strict:
-                  print(f'::error::layer {idx} was overridden by the code tree for {over} files')
+              print(f'layer {idx} ({name}): files={files} overridden={over} overridden_and_different={diff}')
+              for n in names: print('   the repo copy DIFFERS from the layer copy:', n)
+              if diff and str(idx) in strict:
+                  print(f'::error::layer {idx}: {diff} files where the repo copy differs from the layer copy')
                   bad += 1
           raise SystemExit(1 if bad else 0)
           PY
