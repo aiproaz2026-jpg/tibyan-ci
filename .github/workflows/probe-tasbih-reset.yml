@@ -1,0 +1,150 @@
+name: Probe delivered APK (tasbih reset — counter before/after from the dump)
+
+# بيشغّل **الـAPK المتسلّم نفسه** — مفيش بناء تطبيق في الملف ده خالص.
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: 'Build run that produced nibras-release (delivered APK)'
+        required: false
+        default: '50278147810'
+
+permissions:
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nibras-release
+          run-id: ${{ inputs.build_run_id || '50278147810' }}
+          github-token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+
+      - name: Boot emulator, install the delivered APK (no build)
+        run: |
+          set -euo pipefail
+          FOUND=$(find "$PWD" -name 'app-x86_64-release.apk' -type f | head -1)
+          [ -n "$FOUND" ] || FOUND=$(find "$PWD" -name '*.apk' -type f | head -1)
+          test -n "$FOUND" || { echo "::error::no APK in the artifact"; exit 1; }
+          cp "$FOUND" app-release.apk
+          echo "APK: $(stat -c%s app-release.apk) bytes · sha256=$(sha256sum app-release.apk | cut -d' ' -f1)"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$BT:$PATH"
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          timeout 900 bash -c 'printf "y\n%.0s" $(seq 1 200) | sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1' || { echo "::error::sdkmanager failed"; tail -30 sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n p34 -k "system-images;android-34;google_apis;x86_64" --force > avd.log 2>&1 || { echo "::error::avdmanager failed"; tail -20 avd.log; exit 1; }
+          sudo chmod 666 /dev/kvm || true
+          nohup emulator -avd p34 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          adb shell wm size 540x960 || true
+          adb shell wm density 240 || true
+          timeout 900 adb install -r -t --no-streaming app-release.apk 2>&1 | tail -3
+          PKG=$(aapt dump badging app-release.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          ACT=$(aapt dump badging app-release.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "package=$PKG activity=$ACT"
+          # إذن الموقع من برّه الحوار + موقع القاهرة على الإيمولاتور (للقرص)
+          adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+          adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION || true
+          adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION || true
+          adb emu geo fix 31.2089 30.0131 || true
+          adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
+          sleep 25
+          adb shell wm dismiss-keyguard || true
+          sleep 3
+          echo "FOCUS: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')"
+          # حوارات النظام (إذن الإشعارات) بتمنع أي دوسة — نقفلها بالاسم
+          for i in $(seq 1 6); do
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+            adb shell cat /sdcard/ui.xml > ui-boot.xml 2>/dev/null || true
+            XY=$(python3 tools_tap.py ui-boot.xml 'Allow' 2>/dev/null || true)
+            [ -n "$XY" ] || XY=$(python3 tools_tap.py ui-boot.xml 'السماح' 2>/dev/null || true)
+            [ -n "$XY" ] || XY=$(python3 tools_tap.py ui-boot.xml 'OK' 2>/dev/null || true)
+            if [ -n "$XY" ]; then echo "dismiss dialog at $XY"; adb shell input tap $XY; sleep 3; else break; fi
+          done
+          sleep 6
+          # شاشة الترحيب: «دخول كضيف» — من غيرها مفيش أي تنقّل
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+          adb shell cat /sdcard/ui.xml > ui-welcome.xml 2>/dev/null || true
+          XY=$(python3 tools_tap.py ui-welcome.xml 'دخول كضيف' 2>/dev/null || true)
+          if [ -n "$XY" ]; then echo "guest login at $XY"; adb shell input tap $XY; else echo "no guest button found"; fi
+          sleep 12
+          # أي شاشة تعريف بعد الدخول: تخطي/التالي
+          for i in $(seq 1 5); do
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+            adb shell cat /sdcard/ui.xml > ui-onboard.xml 2>/dev/null || true
+            XY=$(python3 tools_tap.py ui-onboard.xml 'تخطي' 2>/dev/null || true)
+            [ -n "$XY" ] || XY=$(python3 tools_tap.py ui-onboard.xml 'التالي' 2>/dev/null || true)
+            [ -n "$XY" ] || XY=$(python3 tools_tap.py ui-onboard.xml 'ابدأ' 2>/dev/null || true)
+            if [ -n "$XY" ]; then echo "onboarding tap at $XY"; adb shell input tap $XY; sleep 3; else break; fi
+          done
+          sleep 8
+          echo "FOCUS2: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')"
+          adb exec-out screencap -p > shot-00-home.png
+
+      - name: Tap three times, reset, and read the counter from the dump
+        run: |
+          set -uo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "ui-$1.xml" 2>/dev/null || true; }
+          show() { python3 tools_ui.py "ui-$1.xml" || true; }
+          tap() {
+            dump t
+            XY=$(python3 tools_tap.py ui-t.xml "$1" 2>/dev/null || true)
+            if [ -n "${XY:-}" ]; then echo "TAP '$1' -> $XY"; adb shell input tap $XY; else echo "TAP '$1' -> NOT FOUND"; fi
+            sleep 2
+          }
+          tapscroll() {
+            for k in 1 2 3 4 5 6 7; do
+              dump s
+              XY=$(python3 tools_tap.py ui-s.xml "$1" 2>/dev/null || true)
+              if [ -n "${XY:-}" ]; then echo "TAPSCROLL '$1' -> $XY (scroll $k)"; adb shell input tap $XY; sleep 3; return 0; fi
+              adb shell input swipe 270 760 270 300 500; sleep 2
+            done
+            echo "TAPSCROLL '$1' -> NOT FOUND"; return 1
+          }
+          nums() { python3 tools_ui.py "ui-$1.xml" 2>/dev/null | grep -oE '[٠-٩0-9]+' | tr '\n' ' '; }
+
+          dump home; show home
+          tapscroll 'المسبحة'
+          sleep 6
+          dump tb0; show tb0
+          echo "TASBIH_BEFORE nums=$(nums tb0)"
+          adb exec-out screencap -p > shot-70-tasbih-before.png
+
+          echo "=== three taps on the counter ==="
+          for i in 1 2 3; do adb shell input tap 270 620; sleep 1; done
+          sleep 2
+          dump tb3; show tb3
+          echo "TASBIH_AFTER_3 nums=$(nums tb3)"
+          adb exec-out screencap -p > shot-71-tasbih-after-3.png
+
+          echo "=== open the reset dialog ==="
+          tap 'تصفير العدّاد'
+          dump tbdlg; show tbdlg
+          adb exec-out screencap -p > shot-72-tasbih-dialog.png
+          XY=$(python3 tools_tap.py ui-tbdlg.xml 'تصفير' 2>/dev/null || true)
+          if [ -n "${XY:-}" ]; then echo "CONFIRM at $XY"; adb shell input tap $XY; else echo "CONFIRM -> NOT FOUND in dialog"; fi
+          sleep 4
+          dump tbr; show tbr
+          echo "TASBIH_AFTER_RESET nums=$(nums tbr)"
+          adb exec-out screencap -p > shot-73-tasbih-after-reset.png
+          echo DONE; ls -la shot-7*.png
+
+      - name: Upload the probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasbih-reset-probe
+          path: |
+            shot-7*.png
+            ui-*.xml
+          if-no-files-found: warn
