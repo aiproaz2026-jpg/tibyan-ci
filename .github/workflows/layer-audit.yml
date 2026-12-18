@@ -11,105 +11,26 @@ on:
 permissions:
   contents: read
 env:
-  PRIVATE_REPO: hazzaalblushi95/tibyan-app
   GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
-  SOURCE_REF: ${{ inputs.source_ref }}
-  ASSETS_TAG: ${{ inputs.assets_tag }}
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
-      - name: Pull the private source tree
-        timeout-minutes: 20
-        run: |
-          set -euo pipefail
-          test -n "$GH_TOKEN" || { echo "::error::PRIVATE_REPO_TOKEN is not set"; exit 1; }
-          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${PRIVATE_REPO}/tarball/${SOURCE_REF}" -o src.tar.gz
-          mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
-          test -f src/pubspec.yaml
-          echo "asset files from the source tree: $(cd src && find assets -type f | wc -l)"
+      # الـaction دي هي المصدر الوحيد للتركيب والأرقام. مفيش نسخة تانية من
+      # خطوات الطبقات هنا (قرار ١٩ ديسمبر ٢٠٢٦).
+      - name: setup-assets (source tree + layers + fingerprints + numbers)
+        uses: ./.github/actions/setup-assets
+        with:
+          source_ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          dest: src
+          assets_tag: ${{ inputs.assets_tag }}
 
-      - name: Compare every layer against the code tree
-        working-directory: src
-        timeout-minutes: 30
-        env:
-          LAYERS: 'extra-assets-v26.zip,extra-assets-hadith-normalized-v1.zip,extra-assets-mushaf-pages-v2.zip,extra-assets-hadith-grades-v11b.zip'
-        run: |
-          set -uo pipefail
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${ASSETS_TAG}" -o release.json
-          python3 - <<'PY'
-          import hashlib, json, os, urllib.request, zipfile, sys
-          token = os.environ['GH_TOKEN']
-          repo = os.environ['PRIVATE_REPO']
-          layers = [x.strip() for x in os.environ['LAYERS'].split(',') if x.strip()]
-          rel = json.load(open('release.json'))
-          ids = {a['name']: a['id'] for a in rel.get('assets', [])}
-          for name in layers:
-              aid = ids.get(name)
-              if not aid:
-                  print(f'layer {name}: MISSING on the tag'); continue
-              out = 'audit-' + name
-              if not os.path.exists(out):
-                  req = urllib.request.Request(f'https://api.github.com/repos/{repo}/releases/assets/{aid}',
-                                               headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/octet-stream'})
-                  with urllib.request.urlopen(req) as r, open(out, 'wb') as f:
-                      while True:
-                          chunk = r.read(1 << 20)
-                          if not chunk: break
-                          f.write(chunk)
-              files = over = diff = missing = 0
-              names = []
-              with zipfile.ZipFile(out) as z:
-                  for info in z.infolist():
-                      if info.is_dir(): continue
-                      files += 1
-                      if not os.path.exists(info.filename):
-                          missing += 1
-                          continue
-                      over += 1
-                      with z.open(info) as f:
-                          zs = hashlib.sha256(f.read()).hexdigest()
-                      with open(info.filename, 'rb') as f:
-                          ts = hashlib.sha256(f.read()).hexdigest()
-                      if zs != ts:
-                          diff += 1
-                          if len(names) < 10: names.append(info.filename)
-              print(f'LAYER {name}: files={files} absent_from_tree={missing} overridden={over} overridden_and_different={diff}')
-              for n in names: print('   repo copy DIFFERS from layer copy:', n)
-          PY
-
-      - name: Which layer-1 files does git not track at all?
-        working-directory: src
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          zip=audit-extra-assets-v26.zip
-          test -f "$zip" || { echo "::error::$zip مش موجود — خطوة المقارنة لازم تشتغل الأول"; exit 1; }
-          hist=../srchist
-          rm -rf "$hist"
-          git clone --quiet --filter=blob:none --no-checkout \
-            "https://x-access-token:${GH_TOKEN}@github.com/${PRIVATE_REPO}.git" "$hist"
-          git -C "$hist" fetch --quiet --filter=blob:none origin '+refs/heads/*:refs/remotes/origin/*'
-          SHA=$(git -C "$hist" rev-parse "${SOURCE_REF}^{commit}") || { echo "::error::SOURCE_REF ${SOURCE_REF} مش موجود في الريبو"; exit 1; }
-          test -n "$SHA" || { echo "::error::مش قادر أحدد كوميت المصدر"; exit 1; }
-          echo "history measured against: $SHA"
-          python3 - "$zip" "$hist" "$SHA" > untracked-layer1.txt <<'PY'
-          import subprocess, sys, zipfile
-          zpath, hist, rev = sys.argv[1], sys.argv[2], sys.argv[3]
-          with zipfile.ZipFile(zpath) as z:
-              names = [i.filename for i in z.infolist() if not i.is_dir()]
-          untracked = []
-          for n in names:
-              r = subprocess.run(['git', '-C', hist, 'log', '-1', '--format=%cI', rev, '--', n],
-                                 capture_output=True, text=True).stdout.strip()
-              if not r:
-                  untracked.append(n)
-          print('layer 1 (against %s): files=%d untracked_in_git=%d' % (rev, len(names), len(untracked)))
-          for n in sorted(untracked):
-              print('   UNTRACKED ' + n)
-          PY
-          cat untracked-layer1.txt
-          test -s untracked-layer1.txt || { echo "::error::untracked-layer1.txt فاضي — الخطوة مقاستش حاجة"; exit 1; }
+      - name: Upload the report
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-assets-report
+          path: setup-assets-report.txt
+          if-no-files-found: error

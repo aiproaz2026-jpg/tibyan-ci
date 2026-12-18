@@ -142,6 +142,16 @@ run(['tar', 'xzf', os.path.abspath(tarball), '-C', DEST, '--strip-components=1']
 if not os.path.exists(os.path.join(DEST, 'pubspec.yaml')):
     fail('الشجرة مفيهاش pubspec.yaml — التحميل فشل')
 say('source tree files: %d' % count_files(DEST))
+# لقطة أصول الريبو **قبل أي طبقة**: بناء الـAPK بيقارن بيها عشان يقول بالأرقام
+# إيه اللي جاي من برّه الريبو.
+repo_assets = []
+for base, _, files in os.walk(os.path.join(DEST, 'assets')):
+    for f in files:
+        repo_assets.append(os.path.relpath(os.path.join(base, f), DEST))
+repo_assets.sort()
+with open(os.path.join(WORKSPACE, 'assets-from-repo.txt'), 'w', encoding='utf-8') as f:
+    f.write('\n'.join(repo_assets) + '\n')
+say('asset files carried by the source tree: %d' % len(repo_assets))
 
 sha = run(['git', '-C', HIST, 'rev-parse', 'HEAD']).strip()
 say('source_sha=' + sha)

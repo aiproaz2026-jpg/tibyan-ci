@@ -12,19 +12,19 @@ on:
         required: false
         default: '30'
       extra_assets_name:
-        description: 'Optional release asset (zip) unpacked OVER the tree after tibyan-assets.tar.gz'
+        description: 'مهجور: أسماء الطبقات بقت في .github/asset-layers.json. أي قيمة هنا توقف البناء.'
         required: false
-        default: 'extra-assets-hadith-isnad-v1.zip'
+        default: ''
       extra_assets_name_2:
-        description: 'Optional SECOND release asset (zip) unpacked AFTER extra_assets_name'
+        description: 'مهجور: أسماء الطبقات بقت في .github/asset-layers.json. أي قيمة هنا توقف البناء.'
         required: false
         default: ''
       extra_assets_name_3:
-        description: 'Optional THIRD release asset (zip) unpacked AFTER extra_assets_name_2 (printed mushaf pages layer)'
+        description: 'مهجور: أسماء الطبقات بقت في .github/asset-layers.json. أي قيمة هنا توقف البناء.'
         required: false
         default: ''
       extra_assets_name_4:
-        description: 'Optional FOURTH release asset (zip) unpacked last (hadith grades v11b)'
+        description: 'مهجور: أسماء الطبقات بقت في .github/asset-layers.json. أي قيمة هنا توقف البناء.'
         required: false
         default: ''
       target_platform:
@@ -74,10 +74,10 @@ jobs:
     env:
       SOURCE_REF: ${{ inputs.source_ref || 'main' }}
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
-      EXTRA_ASSETS: ${{ inputs.extra_assets_name || 'extra-assets-hadith-isnad-v1.zip' }}
-      EXTRA_ASSETS_2: ${{ inputs.extra_assets_name_2 || '' }}
-      EXTRA_ASSETS_3: ${{ inputs.extra_assets_name_3 || '' }}
-      EXTRA_ASSETS_4: ${{ inputs.extra_assets_name_4 || '' }}
+      EXTRA_ASSETS: ${{ inputs.extra_assets_name }}
+      EXTRA_ASSETS_2: ${{ inputs.extra_assets_name_2 }}
+      EXTRA_ASSETS_3: ${{ inputs.extra_assets_name_3 }}
+      EXTRA_ASSETS_4: ${{ inputs.extra_assets_name_4 }}
       TARGET_PLATFORM: ${{ inputs.target_platform || 'android-arm64,android-x64' }}
       HADITH_EXPECTED: ${{ inputs.hadith_expected || '5c379965054d4a45d83798c389a6ac11a1de438a30ff2f3cc9006a22c876ea0e' }}
       HADITH_BOOKS: ${{ inputs.hadith_books || '18' }}
@@ -106,210 +106,30 @@ jobs:
           print('source_zip_sha256=' + (h.group(1) if h else 'unknown'))
           PY
 
-      - name: Pull the private source tree
-        timeout-minutes: 20
+      # **خطوة التركيب الوحيدة.** الشجرة + الطبقات الأربعة بالترتيب + «الشجرة تكسب»
+      # + assets_override + البصمات المفروضة + الأرقام — كلها في action واحدة.
+      # مفيش نسخة تانية من الترتيب هنا (قرار ١٩ ديسمبر: ٣ حوادث انحراف في يوم).
+      - name: Guard — أسماء الطبقات في asset-layers.json مش في مدخلات التشغيل
+        timeout-minutes: 5
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN" || { echo "::error::PRIVATE_REPO_TOKEN secret is not set"; exit 1; }
-          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${PRIVATE_REPO}/tarball/${SOURCE_REF}" -o src.tar.gz
-          echo "source_tarball_sha256=$(sha256sum src.tar.gz | cut -d' ' -f1)" | tee -a "$GITHUB_WORKSPACE/source-commit.txt"
-          mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
-          ls src | head -20
-          test -f src/pubspec.yaml
-          # لقطة بأصول الريبو نفسه قبل أي طبقة، عشان نعرف بالأرقام إيه اللي بتيجي من بره
-          ( cd src && find assets -type f | sort ) > "$GITHUB_WORKSPACE/assets-from-repo.txt"
-          echo "asset files carried by the source tree: $(wc -l < "$GITHUB_WORKSPACE/assets-from-repo.txt")"
-
-      # **تاريخ الريبو بدون ملفاته**: `--filter=blob:none` بينزّل الكوميتات بس،
-      # فبنقدر نسأل `git log -1 -- <path>` محليًا بدل شبكة/API. ده أساس حارس
-      # اتجاه الطبقات (قرار ١٨ ديسمبر: الـAPI كان بيدوّر على حاجة على القرص).
-      - name: Pull the repo history (blobs excluded) for the direction guard
-        timeout-minutes: 20
-        uses: actions/checkout@v4
+          bad=""
+          for v in "${EXTRA_ASSETS:-}" "${EXTRA_ASSETS_2:-}" "${EXTRA_ASSETS_3:-}" "${EXTRA_ASSETS_4:-}"; do
+            [ -n "$v" ] && bad="$bad $v"
+          done
+          if [ -n "$bad" ]; then
+            echo "::error::مدخلات الطبقات ($bad) بقت من .github/asset-layers.json — شيل extra_assets_name* من التشغيل"
+            exit 1
+          fi
+          echo "layer names come from .github/asset-layers.json only"
+      - name: setup-assets (source tree + 4 layers + fingerprints + numbers)
+        uses: ./.github/actions/setup-assets
         with:
-          repository: ${{ env.PRIVATE_REPO }}
-          ref: ${{ env.SOURCE_REF }}
+          source_ref: ${{ env.SOURCE_REF }}
           token: ${{ env.GH_TOKEN }}
-          fetch-depth: 0
-          filter: blob:none
-          path: srchist
-
-      - name: Pull the private build assets
-        timeout-minutes: 20
-        working-directory: src
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${ASSETS_TAG}" -o release.json
-          python3 -c "import json;d=json.load(open('release.json'));print('release:',d.get('tag_name'));print('\n'.join(sorted(a['name'] for a in d.get('assets',[]))))"
-          for f in tibyan-assets.tar.gz signing.tar.gz; do
-            id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))")
-            test -n "$id" || { echo "::error::asset $f missing on tag ${ASSETS_TAG}"; exit 1; }
-            curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
-            ls -l "$f"
-            tar xzf "$f" -C .
-          done
-          echo "asset files: $(find assets -type f | wc -l)"
-          du -sh assets
-
-      - name: Layer extra assets on top (optional)
-        timeout-minutes: 20
-        working-directory: src
-        run: |
-          set -euo pipefail
-          if [ -z "${EXTRA_ASSETS}" ]; then echo "no extra assets layer requested"; exit 0; fi
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS}'),''))")
-          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS} missing on tag ${ASSETS_TAG}"; exit 1; }
-          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets.zip
-          ls -l extra-assets.zip
-          unzip -o extra-assets.zip -d .
-          echo "after layer: $(find assets -type f | wc -l) files"
-          echo "stories-kids files: $(find assets/stories-kids -type f 2>/dev/null | wc -l)"
-          echo "data files: $(find assets/data -type f 2>/dev/null | wc -l)"
-          echo "stories-kids webp: $(find assets/stories-kids -name '*.webp' 2>/dev/null | wc -l)"
-          for f in assets/stories-kids/kids_stories.json assets/stories-kids/01/1.webp assets/data/daily_ayah_366.json assets/data/daily_hadith_366.json assets/fonts/SubsetCJK-DroidSansFallback.ttf; do
-            if [ -f "$f" ]; then echo "present: $f ($(stat -c%s "$f") bytes)"; else echo "::error::missing after layer: $f"; exit 1; fi
-          done
-          du -sh assets
-
-      - name: Layer the second extra asset pack on top (hadith pack)
-        working-directory: src
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          if [ -z "${EXTRA_ASSETS_2:-}" ]; then echo "no second extra assets layer requested"; exit 0; fi
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_2}'),''))")
-          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_2} missing on tag ${ASSETS_TAG}"; exit 1; }
-          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-2.zip
-          ls -l extra-assets-2.zip
-          unzip -o extra-assets-2.zip -d .
-          echo "after second layer: $(find assets -type f | wc -l) files"
-
-      - name: Layer the third extra asset pack on top (printed mushaf pages)
-        working-directory: src
-        timeout-minutes: 20
-        run: |
-          set -euo pipefail
-          if [ -z "${EXTRA_ASSETS_3:-}" ]; then echo "no third extra assets layer requested"; exit 0; fi
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_3}'),''))")
-          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_3} missing on tag ${ASSETS_TAG}"; exit 1; }
-          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-3.zip
-          ls -l extra-assets-3.zip
-          unzip -o extra-assets-3.zip -d .
-          n=$(find assets/mushaf/pages -name 'p*.webp' | wc -l)
-          echo "mushaf pages after third layer: $n"
-          test "$n" -eq 604 || { echo "::error::the pages layer left $n printed pages instead of 604"; exit 1; }
-          echo "after third layer: $(find assets -type f | wc -l) files"
-
-      - name: بوابة تنظيف نصوص الحديث + جرد الحزمة
-        working-directory: src
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import gzip, json, os, re, sys
-          AR = '٠١٢٣٤٥٦٧٨٩'
-          D = '0-9' + AR
-          MARK = re.compile(r'\[\s*([%s]{1,4})\s*/\s*([%s]{1,4})\s*\]' % (D, D))
-          WS = re.compile(r'[ \t\r\n\u00a0]{2,}')
-          TAT = re.compile('\u0640')
-          STARBOOKS = {'bukhari', 'tirmidhi'}
-          root = 'assets/hadith'
-          man = json.load(open(os.path.join(root, 'manifest.json'), encoding='utf-8'))
-          books = man.get('books', [])
-          print('HADITH_PKG books=%d total_records=%s' % (len(books), man.get('total_records')))
-          bad = 0
-          for f in sorted(os.listdir(root)):
-              if not f.endswith('.json.gz'):
-                  continue
-              b = f[:-8]
-              d = json.load(gzip.open(os.path.join(root, f), 'rt', encoding='utf-8'))
-              tat = dbl = mk = 0
-              for x in d:
-                  for k, v in x.items():
-                      if isinstance(v, str):
-                          vals = [v]
-                      elif isinstance(v, dict):
-                          vals = [vv for vv in v.values() if isinstance(vv, str)]
-                      else:
-                          continue
-                      for v in vals:
-                          tat += len(TAT.findall(v))
-                          dbl += len(WS.findall(v))
-                          mk += len(MARK.findall(v))
-              so = 0
-              if b in STARBOOKS:
-                  for x in d:
-                      t = x.get('text') or ''
-                      spans = [(m.start(), m.end()) for m in re.finditer(r'\{[^{}]*\}', t)]
-                      for m in re.finditer(r'\*', t):
-                          if not any(st <= m.start() < en for st, en in spans):
-                              so += 1
-              ok = (tat == 0 and dbl == 0 and mk == 0 and so == 0)
-              print('NORMALIZE %s spaces=%d tatweel=%d markers=%d stars_out=%d clean=%s'
-                    % (b, dbl, tat, mk, so, 'yes' if ok else 'NO'))
-              if not ok:
-                  bad += 1
-          print('NORMALIZE_RESULT:', 'PASS' if bad == 0 else 'FAIL (%d books)' % bad)
-          sys.exit(0 if bad == 0 else 1)
-          PY
-
-      # ملفات الريبو اللي لازم تكسب على طبقة الأصول: ramadan_content.json في
-      # طبقة tibyan-assets.tar.gz نسخة ناقصة (١٩٧١ بايت) والكامل ٢٦٨٤٢ بايت،
-      # والباتشات مش بتحمل أصول. فبينسخ من assets_override/ بعد الطبقات كلها.
-      - name: Apply repo overrides over the asset layers
-        timeout-minutes: 10
-        working-directory: src
-        run: |
-          set -euo pipefail
-          test -d assets_override || { echo "no assets_override directory"; exit 0; }
-          while IFS= read -r f; do
-            rel="${f#assets_override/}"
-            mkdir -p "assets/$(dirname "$rel")"
-            cp -f "$f" "assets/$rel"
-            echo "override: assets/$rel <- $f ($(stat -c%s "assets/$rel") bytes)"
-          done < <(find assets_override -type f | sort)
-          FSZ=$(stat -c%s assets/fonts/AmiriQuran-Regular.ttf)
-          echo "assets/fonts/AmiriQuran-Regular.ttf: $FSZ bytes"
-          test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
-          SZ=$(stat -c%s assets/ramadan/ramadan_content.json)
-          echo "assets/ramadan/ramadan_content.json: $SZ bytes"
-          test "$SZ" -eq 50126 || { echo "::error::ramadan_content.json is $SZ bytes, expected 50126"; exit 1; }
-          python3 - <<'PY'
-          import json, re, sys
-          d = json.load(open('assets/ramadan/ramadan_content.json', encoding='utf-8'))
-          secs = d['sections']
-          items = [it for s in secs for it in (s.get('items') or s.get('entries') or [])]
-          kinds = {}
-          for it in items:
-              kinds[it.get('kind')] = kinds.get(it.get('kind'), 0) + 1
-          print('RAMADAN items=%d size=%d sections=%d kinds=%s' % (len(items), 50126, len(secs), kinds))
-          bad = []
-          ISNAD = re.compile(r'(حدثنا|أخبرنا|أنبأنا|حدثني)')
-          for i, it in enumerate(items):
-              if not (it.get('number') or it.get('quran_key')):
-                  bad.append('item %d has no hadith number and no ayah key' % i)
-              if not (it.get('ref') or '').strip():
-                  bad.append('item %d has no source' % i)
-              if ISNAD.search(it.get('text') or ''):
-                  bad.append('item %d has an isnad inside the matn' % i)
-          if len(items) != 88:
-              bad.append('items %d != 88' % len(items))
-          if len(secs) != 10:
-              bad.append('sections %d != 10' % len(secs))
-          for b in bad[:10]:
-              print('::error::' + b)
-          sys.exit(1 if bad else 0)
-          PY
-
-
-      # علامات الشجرة المندمجة: الاسم «تبيان»، كارت المظهر، تصليح القبلة، بند
-      # «المصحف النقي» موجود، ومفيش «نبراس» في أي نص ظاهر، والصوت بيرجّع فشل.
-      # بتتطبع في اللوج كل بناء عشان أي حد يشوف إن الزيب الصح هو اللي اتبنى.
+          dest: src
+          assets_tag: ${{ env.ASSETS_TAG }}
+          include_signing: "true"
       - name: Verify the merged code markers
         timeout-minutes: 15
         working-directory: src
@@ -372,186 +192,6 @@ jobs:
       # الطبقات بتتفك بعد شجرة الكود، فأي ملف في الطبقة بيغلب نسخة الكود. الملفات
       # اللي الكود نفسه بيشحنها (لوجو تبيان، أسباب النزول، بيانات القراءات، خطوط
       # kfgqpc) لازم تفضل نسخته، فبنعيد فك أصول الشجرة فوق الطبقات بعد ما خلصوا.
-      - name: Let the code tree win over the asset layers
-        timeout-minutes: 10
-        working-directory: src
-        run: |
-          set -euo pipefail
-          test -f ../src.tar.gz || { echo "::error::the source tarball is gone, cannot restore the code assets"; exit 1; }
-          rm -rf /tmp/src-assets && mkdir -p /tmp/src-assets
-          tar xzf ../src.tar.gz -C /tmp/src-assets --strip-components=1
-          if [ -d /tmp/src-assets/assets ]; then
-            cp -a /tmp/src-assets/assets/. assets/
-            echo "re-applied the code tree's assets over the layers"
-            echo "assets files after the re-apply: $(find assets -type f | wc -l)"
-            echo "asbab.json bytes: $(stat -c%s assets/asbab/asbab.json 2>/dev/null || echo missing)"
-            echo "kfgqpc fonts: $(find assets/fonts/kfgqpc -type f 2>/dev/null | wc -l)"
-          else
-            echo "::error::the code tree ships no assets/ directory"
-            exit 1
-          fi
-
-      # **الصفحة المطبوعة هي الرسم الوحيد للمصحف** (قرار ١٥ ديسمبر ٧:١٤م).
-      # `pages/*.webp` بتتحول لـq90 (١٣٤٫٨ ← ١٢٥٫٩ ميجا · أقصى فرق بكسل ١٥/٢٥٥،
-      # متطابقة بالعين عند ١٠٠٪) وبتبقى هي الصفحة.
-      # صور السطور (`lines` ٩٠٦٠ ملف) **بتتشال**: كانت سطور معاد ترتيبها بمسافة
-      # ١٥٠ على عرض ١١٢٠ (١٣٫٤٪) بدل ١٠٫١٪ في المطبوع — وده كان سبب «الكلام
-      # ممدود والسطور مضغوطة والنص صغير». `pages_hd` نسخة تانية مفيش كود بيقراها.
-      # الحذف هنا **مش في الشجرة**: الأصول بتيجي من طبقة، والقص بيحصل قبل البناء.
-      # **الطبقة الرابعة بعد «الشجرة تكسب» مش قبلها**: `assets/hadith/grades_final.jsonl`
-      # متتبَّع في الريبو (١٣٬٠٨٥٬٢٠٥ بايت = v7b)، وخطوة «Let the code tree win»
-      # بتنسخ أصول الريبو فوق الطبقات فبترجّع الملف القديم. أول رن بالطبقة
-      # الرابعة (٥٠٢٧٣٢٩٠٨٨٤) طلع الـAPK بنفس حجم المتسلّم بالبايت لأن ده حصل.
-      - name: Layer the fourth extra asset pack on top (hadith grades v11b) — AFTER the code tree wins
-        working-directory: src
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          if [ -z "${EXTRA_ASSETS_4:-}" ]; then echo "no fourth extra assets layer requested"; exit 0; fi
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_4}'),''))")
-          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_4} missing on tag ${ASSETS_TAG}"; exit 1; }
-          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-4.zip
-          ls -l extra-assets-4.zip
-          # **علامة ١: الطبقة لازم تكون مختلفة عن الشجرة قبلها.** قياس بعد
-          # التطبيق بيطلع صفر دايمًا، فمش بيقول إن الطبقة عملت حاجة. هنا
-          # نقارن الزيب بالشجرة **قبل** فك الضغط: لو مطابق، الطبقة زينة.
-          python3 - <<'PY2'
-          import hashlib, zipfile
-          with zipfile.ZipFile('extra-assets-4.zip') as z:
-              entry = 'assets/hadith/grades_final.jsonl'
-              zs = hashlib.sha256(z.read(entry)).hexdigest()
-          try:
-              ts = hashlib.sha256(open(entry, 'rb').read()).hexdigest()
-          except FileNotFoundError:
-              ts = '(missing)'
-          print(f'layer4_before: tree={ts} zip={zs} differs={"yes" if zs != ts else "NO"}')
-          if zs == ts:
-              print('::error::the fourth layer is identical to the tree — it changes nothing')
-              raise SystemExit(1)
-          PY2
-          unzip -o extra-assets-4.zip -d .
-          got=$(sha256sum assets/hadith/grades_final.jsonl | cut -d' ' -f1)
-          echo "grades_final.jsonl bytes=$(stat -c%s assets/hadith/grades_final.jsonl) sha256=$got"
-          test "$got" = "379f9d87a084e9f920a21219de99ec72c0234174b828ed7adefe55b969de37f9" \
-            || { echo "::error::grades_final.jsonl after the fourth layer is not v11b (sha256 $got)"; exit 1; }
-
-      # **جرد الطبقات بعد «الشجرة تكسب»**: أي ملف في طبقة وموجود كمان في الريبو
-      # بيتمسح بصمت (زي grades_final.jsonl في الرن 50273290884). الخطوة دي بتطبع
-      # لكل طبقة: عدد ملفاتها، وعدد اللي الريبو غلبها، وأسماء أول ١٠ منهم.
-      # بتفشل بس على الطبقات اللي في LAYERS_STRICT (اللي هدفها بيانات مش كود).
-      - name: Audit the asset layers against the code tree
-        working-directory: src
-        timeout-minutes: 15
-        env:
-          # الباسلاين المجمّد **من شجرة البناء نفسها** (بناء 50361396648):
-          # 1:111 · 2:50 · 3:0 · 4:0. (الـ٧٨ القديم كان من layer-audit اللي
-          # بيقيس شجرة تانية — الريبو لوحده — فمش نفس القياس.)
-          # أي Z أعلى = حد غيّر حاجة ⇒ وقفة.
-          LAYERS_EXPECTED_DIFF: '1:111,2:50,3:0'
-          # 3 و4 مفروض يكسبوا: أي اختلاف فيهم مش مسموح. 1 و2 مفروض يخسروا.
-          LAYERS_STRICT: '3'
-          # **استثناءات مراجَعة**: الملف ده الطبقة أعادت بناءه ١٤ ديسمبر بنسخة
-          # README **أقدم** من الريبو (١٦٬٢٥٨ مقابل ١٧٬٩٠٩ بايت، والريبو فيه قسم
-          # الترقيم). تاريخ الزيب = تاريخ إعادة البناء، مش تاريخ المحتوى.
-          # مراجعة ١٨ ديسمبر: الريبو هو الأحدث. أي ملف تاني يطلع newer = وقفة.
-          LAYER_NEWER_ALLOW: 'assets/hadith/README.md'
-        run: |
-          set -uo pipefail
-          python3 - <<'PY'
-          import datetime as _dt
-          import hashlib, json, os, time, urllib.parse, urllib.request, zipfile
-          strict = set(x for x in (os.environ.get('LAYERS_STRICT') or '').split(',') if x.strip())
-          expected = {}
-          for part in (os.environ.get('LAYERS_EXPECTED_DIFF') or '').split(','):
-              if ':' in part:
-                  k, v = part.split(':', 1)
-                  try: expected[k.strip()] = int(v)
-                  except ValueError: pass
-          layers = [(1, os.environ.get('EXTRA_ASSETS')), (2, os.environ.get('EXTRA_ASSETS_2')),
-                    (3, os.environ.get('EXTRA_ASSETS_3')), (4, os.environ.get('EXTRA_ASSETS_4'))]
-          zips = {1: 'extra-assets.zip', 2: 'extra-assets-2.zip', 3: 'extra-assets-3.zip', 4: 'extra-assets-4.zip'}
-          bad = 0
-          for idx, name in layers:
-              if not name:
-                  print(f'layer {idx}: not requested'); continue
-              path = zips.get(idx)
-              if not path or not os.path.exists(path):
-                  print(f'layer {idx} ({name}): zip not present in the workspace, skipped'); continue
-              files = over = diff = 0
-              names = []
-              rows = []
-              with zipfile.ZipFile(path) as z:
-                  for info in z.infolist():
-                      if info.is_dir(): continue
-                      files += 1
-                      if not os.path.exists(info.filename): continue
-                      over += 1
-                      with z.open(info) as f:
-                          zs = hashlib.sha256(f.read()).hexdigest()
-                      with open(info.filename, 'rb') as f:
-                          ts = hashlib.sha256(f.read()).hexdigest()
-                      if zs != ts:
-                          diff += 1
-                          if len(names) < 10: names.append(info.filename)
-                          rows.append('%s\t%s\t%s' % (info.filename, zs[:12], ts[:12]))
-              print(f'layer {idx} ({name}): files={files} overridden={over} overridden_and_different={diff}')
-              with open('../layer-diff-%d.txt' % idx, 'w') as f:
-                  f.write('\n'.join(rows) + '\n')
-              # **حارس الاتجاه — تواريخ من `git log` محليًا** (قرار ١٨ ديسمبر):
-              # الريبو متشيك أوت في `srchist` بـ`fetch-depth: 0` و`blob:none`،
-              # فالتاريخ بيجي من نفس الكوميت اللي البناء شغّال عليه — صفر
-              # شبكة وصفر rate limit.
-              newer = []
-              unknown = 0
-              checked = 0
-              if rows:
-                  import subprocess
-                  hist = '../srchist'
-                  with zipfile.ZipFile(path) as z2:
-                      for r in rows:
-                          name = r.split('\t')[0]
-                          try:
-                              info = z2.getinfo(name)
-                          except KeyError:
-                              continue
-                          zd = _dt.datetime(*info.date_time).isoformat()
-                          rd = None
-                          try:
-                              rd = subprocess.run(
-                                  ['git', '-C', hist, 'log', '-1', '--format=%cI', '--', name],
-                                  capture_output=True, text=True, timeout=20).stdout.strip()
-                          except Exception:
-                              rd = ''
-                          if not rd:
-                              unknown += 1
-                              continue
-                          checked += 1
-                          if zd > rd:
-                              newer.append((name, zd, rd))
-                  print('   layer %d direction: files=%d checked=%d untracked=%d repoNewer=%d layerNewer=%d (dates: git log, this run)'
-                        % (idx, len(rows), checked, unknown, checked - len(newer), len(newer)))
-                  if unknown:
-                      print('   note: %d files are not tracked in the repo at all (the layer is their only source)' % unknown)
-              exp = expected.get(str(idx))
-              # **الطبقة ٤: العلامة التانية** — اتطبّقت فعلًا (ملف الشجرة =
-              # ملف الزيب). لو اتشالت، الشجرة بترجع v7b وdiff بيبقى ١ ⇒ فشل.
-              if str(idx) == '4' and over == 1 and diff == 0:
-                  print('   layer 4 applied: the tree file equals the layer file')
-              elif str(idx) == '4' and not (over == 1 and diff == 0):
-                  print('::error::layer 4 was NOT applied (overridden=%d diff=%d)' % (over, diff))
-                  bad += 1
-              if exp is not None and diff > exp:
-                  print(f'::error::layer {idx}: overridden_and_different={diff} is above the frozen baseline {exp}')
-                  bad += 1
-              elif exp is not None and str(idx) in strict and diff != exp:
-                  print(f'::error::layer {idx}: overridden_and_different={diff} does not equal the frozen baseline {exp}')
-                  bad += 1
-              elif exp is not None:
-                  print(f'   baseline for layer {idx}: expected {exp}, got {diff} (ok)')
-          raise SystemExit(1 if bad else 0)
-          PY
-
       - name: Re-encode the printed pages and prune the re-typeset lines
         working-directory: src
         timeout-minutes: 15
@@ -1495,91 +1135,36 @@ jobs:
     env:
       SOURCE_REF: ${{ inputs.source_ref || 'main' }}
       ASSETS_TAG: ${{ inputs.assets_tag || 'assets-v1' }}
-      EXTRA_ASSETS: ${{ inputs.extra_assets_name || 'extra-assets-v26.zip' }}
-      EXTRA_ASSETS_2: ${{ inputs.extra_assets_name_2 || 'extra-assets-hadith-normalized-v1.zip' }}
-      EXTRA_ASSETS_3: ${{ inputs.extra_assets_name_3 || 'extra-assets-mushaf-pages-v2.zip' }}
-      EXTRA_ASSETS_4: ${{ inputs.extra_assets_name_4 || '' }}
+      EXTRA_ASSETS: ${{ inputs.extra_assets_name }}
+      EXTRA_ASSETS_2: ${{ inputs.extra_assets_name_2 }}
+      EXTRA_ASSETS_3: ${{ inputs.extra_assets_name_3 }}
+      EXTRA_ASSETS_4: ${{ inputs.extra_assets_name_4 }}
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
-      - name: Pull the private source tree
-        timeout-minutes: 20
+      # **خطوة التركيب الوحيدة.** الشجرة + الطبقات الأربعة بالترتيب + «الشجرة تكسب»
+      # + assets_override + البصمات المفروضة + الأرقام — كلها في action واحدة.
+      # مفيش نسخة تانية من الترتيب هنا (قرار ١٩ ديسمبر: ٣ حوادث انحراف في يوم).
+      - name: Guard — أسماء الطبقات في asset-layers.json مش في مدخلات التشغيل
+        timeout-minutes: 5
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN" || { echo "::error::PRIVATE_REPO_TOKEN secret is not set"; exit 1; }
-          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${PRIVATE_REPO}/tarball/${SOURCE_REF}" -o src.tar.gz
-          mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
-          test -f src/pubspec.yaml
-          test -f src/integration_test/gate_test.dart || { echo "::error::integration_test/gate_test.dart is not in the source tree"; exit 1; }
-
-      - name: Pull the private build assets
-        timeout-minutes: 20
-        working-directory: src
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${ASSETS_TAG}" -o release.json
-          for f in tibyan-assets.tar.gz signing.tar.gz; do
-            id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))")
-            test -n "$id" || { echo "::error::asset $f missing on tag ${ASSETS_TAG}"; exit 1; }
-            curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
-            tar xzf "$f" -C .
+          bad=""
+          for v in "${EXTRA_ASSETS:-}" "${EXTRA_ASSETS_2:-}" "${EXTRA_ASSETS_3:-}" "${EXTRA_ASSETS_4:-}"; do
+            [ -n "$v" ] && bad="$bad $v"
           done
-
-      - name: Layer the extra asset packs
-        working-directory: src
-        timeout-minutes: 30
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          i=1
-          for name in "${EXTRA_ASSETS}" "${EXTRA_ASSETS_2:-}" "${EXTRA_ASSETS_3:-}" "${EXTRA_ASSETS_4:-}"; do
-            [ -n "$name" ] || { i=$((i+1)); continue; }
-            id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$name'),''))")
-            test -n "$id" || { echo "::error::asset $name missing on tag ${ASSETS_TAG}"; exit 1; }
-            curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "extra-$i.zip"
-            unzip -oq "extra-$i.zip" -d .
-            echo "after layer $name: $(find assets -type f | wc -l) files"
-            i=$((i+1))
-          done
-          test -f assets/data/quran.json || { echo "::error::assets/data/quran.json is missing"; exit 1; }
-
-      - name: Apply repo overrides over the asset layers
-        timeout-minutes: 10
-        # **دي مصدر الخطوط:** `assets_override/fonts/AmiriQuran-Regular.ttf`
-        # هو اللي بيتنسخ على `assets/fonts/` — مش موجود في الشجرة ولا في طبقات
-        # الأصول. من غير الخطوة دي الـ`flutter test` بيفشل قبل أي تست.
-        working-directory: src
-        run: |
-          set -euo pipefail
-          test -d assets_override || { echo "::error::assets_override is not in the source tree"; exit 1; }
-          while IFS= read -r f; do
-            rel="${f#assets_override/}"
-            mkdir -p "assets/$(dirname "$rel")"
-            cp -f "$f" "assets/$rel"
-          done < <(find assets_override -type f | sort)
-          echo "assets files after overrides: $(find assets -type f | wc -l)"
-          FSZ=$(stat -c%s assets/fonts/AmiriQuran-Regular.ttf)
-          echo "assets/fonts/AmiriQuran-Regular.ttf: $FSZ bytes"
-          test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
-
-      - name: Let the code tree win over the asset layers
-        timeout-minutes: 10
-        # من غير الخطوة دي `assets/fonts/AmiriQuran-Regular.ttf` بيبقى ناقص
-        # (الملفات دي جوه الشجرة نفسها مش في طبقات الأصول)، والـ`flutter test`
-        # بيفشل بـ"unable to locate asset entry in pubspec.yaml" قبل أي تست.
-        working-directory: src
-        run: |
-          set -euo pipefail
-          test -f ../src.tar.gz || { echo "::error::the source tarball is gone"; exit 1; }
-          rm -rf /tmp/src-assets && mkdir -p /tmp/src-assets
-          tar xzf ../src.tar.gz -C /tmp/src-assets --strip-components=1
-          test -d /tmp/src-assets/assets || { echo "::error::the code tree ships no assets/ directory"; exit 1; }
-          cp -a /tmp/src-assets/assets/. assets/
-          echo "assets files after the re-apply: $(find assets -type f | wc -l)"
-          test -f assets/fonts/AmiriQuran-Regular.ttf || { echo "::error::AmiriQuran-Regular.ttf is missing after the re-apply"; exit 1; }
-          test -f assets/data/quran.json || { echo "::error::quran.json is missing after the re-apply"; exit 1; }
-
+          if [ -n "$bad" ]; then
+            echo "::error::مدخلات الطبقات ($bad) بقت من .github/asset-layers.json — شيل extra_assets_name* من التشغيل"
+            exit 1
+          fi
+          echo "layer names come from .github/asset-layers.json only"
+      - name: setup-assets (source tree + 4 layers + fingerprints + numbers)
+        uses: ./.github/actions/setup-assets
+        with:
+          source_ref: ${{ env.SOURCE_REF }}
+          token: ${{ env.GH_TOKEN }}
+          dest: src
+          assets_tag: ${{ env.ASSETS_TAG }}
+          include_signing: "true"
       - uses: actions/setup-java@v4
         timeout-minutes: 10
         with:
