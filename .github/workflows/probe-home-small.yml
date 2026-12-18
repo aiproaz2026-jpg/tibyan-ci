@@ -107,10 +107,12 @@ jobs:
           # كارت الصلاة تحت الطية — بنسكرول له ونصوّره (هنا بيبان الفيض)
           adb shell settings put system font_scale 1.5 || true
           sleep 2
-          adb shell input swipe 160 480 160 200 400; sleep 2
+          adb shell input swipe 160 450 160 120 900; sleep 3
           adb exec-out screencap -p > shot-62-prayer-card-x1.5.png
-          adb shell input swipe 160 480 160 240 400; sleep 2
+          adb shell input swipe 160 450 160 120 900; sleep 3
           adb exec-out screencap -p > shot-63-prayer-card-x1.5b.png
+          adb shell input swipe 160 450 160 150 900; sleep 3
+          adb exec-out screencap -p > shot-64-prayer-card-x1.5c.png
           dump prayer; show prayer
           echo DONE; ls -la shot-*.png
 
