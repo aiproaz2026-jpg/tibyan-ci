@@ -60,11 +60,30 @@ runs:
   steps:
     # التاريخ بدون ملفات: `blob:none` بينزّل الكوميتات بس، فبنقدر نسأل
     # `git log -1 -- <path>` محليًا بدل شبكة. من **نفس الكوميت** اللي بيتبني.
+    # **الـref بيتحوّل لـsha كامل الأول.** `actions/checkout` مش بيعرف يحل
+    # sha قصير، والـtarball API بيقبله — فلو ادّينا القصير للـcheckout الرن بيفشل
+    # قبل أي خطوة. التحويل هنا كمان بيضمن إن الشجرة والتاريخ **نفس الكوميت**.
+    - name: Resolve the ref to a full commit sha
+      id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        IN_REPO: ${{ inputs.repo }}
+        IN_REF: ${{ inputs.source_ref }}
+      run: |
+        set -euo pipefail
+        sha=$(curl -sSL -H "Authorization: Bearer $GH_TOKEN" \
+          "https://api.github.com/repos/${IN_REPO}/commits/${IN_REF}" \
+          | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('sha',''))")
+        test -n "$sha" || { echo "::error::مش قادر أحدد الكوميت من '${IN_REF}'"; exit 1; }
+        echo "resolved ${IN_REF} -> ${sha}"
+        echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
     - name: Repo history for the direction guard (blobs excluded)
       uses: actions/checkout@v4
       with:
         repository: ${{ inputs.repo }}
-        ref: ${{ inputs.source_ref }}
+        ref: ${{ steps.resolve.outputs.sha }}
         token: ${{ inputs.token }}
         fetch-depth: 0
         filter: blob:none
@@ -76,7 +95,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         IN_REPO: ${{ inputs.repo }}
-        IN_SOURCE_REF: ${{ inputs.source_ref }}
+        IN_SOURCE_REF: ${{ steps.resolve.outputs.sha }}
         IN_DEST: ${{ inputs.dest }}
         IN_ASSETS_TAG: ${{ inputs.assets_tag }}
         IN_TABLE: ${{ inputs.layers_file }}
