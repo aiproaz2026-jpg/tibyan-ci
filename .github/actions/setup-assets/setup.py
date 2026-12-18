@@ -287,15 +287,27 @@ ovr = os.path.join(DEST, 'assets_override')
 if not os.path.isdir(ovr):
     fail('assets_override مش موجود في الشجرة')
 copied = 0
+new_paths = []
+replaced = 0
 for base, _, files in os.walk(ovr):
     for f in sorted(files):
         src = os.path.join(base, f)
         rel = os.path.relpath(src, ovr)
         dst = os.path.join(DEST, 'assets', rel)
+        existed = os.path.exists(dst)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copyfile(src, dst)
         copied += 1
-say('overrides copied: %d' % copied)
+        if existed:
+            replaced += 1
+        else:
+            new_paths.append('assets/' + rel.replace(os.sep, '/'))
+# **الأرقام بالاسم مش بالمجموع**: كل مسار جديد بيتطبع، عشان أي فرق في العدّ
+# يبقى له اسم، مش رقم في الآخر محدش يعرف مصدره.
+say('overrides copied: %d (new paths=%d, replaced existing=%d)'
+    % (copied, len(new_paths), replaced))
+for p_ in sorted(new_paths):
+    say('   override NEW path: ' + p_)
 amiri = os.path.join(DEST, 'assets/fonts/AmiriQuran-Regular.ttf')
 if not os.path.exists(amiri):
     fail('assets/fonts/AmiriQuran-Regular.ttf مش موجود بعد الـoverrides')
