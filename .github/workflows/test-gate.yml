@@ -56,6 +56,15 @@ jobs:
             curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
             unzip -o -q "$f" -d .
           done
+          # **الشجرة تكسب على الطبقات** (نفس build.yml): أصول الريبو هي المصدر.
+          # من غير الخطوة دي، طبقة v26 بتحط نسخة أقدم من
+          # `assets/data/content/adhkar.json` فتست المواقف بيفشل على فرق
+          # مش موجود في الشجرة أصلًا.
+          rm -rf /tmp/src-assets && mkdir -p /tmp/src-assets
+          tar xzf ../src.tar.gz -C /tmp/src-assets --strip-components=1
+          cp -a /tmp/src-assets/assets/. assets/
+          echo "assets after the code tree re-apply: $(find assets -type f | wc -l)"
+
           # **`assets_override/` فوق الطبقات** (نفس خطوة build.yml): خط
           # AmiriQuran-Regular.ttf مصدره هنا مش في الشجرة ولا في طبقات الأصول.
           test -d assets_override || { echo "::error::assets_override is not in the source tree"; exit 1; }
