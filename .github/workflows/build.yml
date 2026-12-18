@@ -753,32 +753,16 @@ jobs:
       # (كل ملف مش بيستخدم `toImage`/`matchesGoldenFile`) — **ممنوع تتكتب بالإيد**.
       # السبب: القايمة اليدوية كانت ١٩ ملف من ٤٩٧ = ٤٪ تغطية، والبوابة «عدّت»
       # وهي مش شغّالة ٤٧٨ ملف. الفجوة دي هي اللي خلّت غلطة توصل للمستخدم.
-      - name: Test gate (blocking)
-        timeout-minutes: 45
+      # **البوابة بتتولّد، مش مكتوبة بالإيد** (قرار ١٨ ديسمبر): كل `test/**/*_test.dart`
+      # ما عدا اللي بيستخدم `toImage`/`matchesGoldenFile` (بيعلّق في الـCI).
+      # الفشل المعروف في `test/known-failures.txt` و**بيصغر ومبيكبرش**.
+      - name: Test gate (generated list + known failures)
+        timeout-minutes: 150
         continue-on-error: ${{ inputs.gate_mode == 'report' }}
         working-directory: src
         run: |
           set -o pipefail
-          flutter test --reporter expanded \
-            test/update_wiring_test.dart \
-            test/tiles_renders_test.dart \
-            test/kids_stories_test.dart \
-            test/daily_verse_wiring_test.dart \
-            test/wiring_test.dart \
-            test/build_assets_test.dart \
-            test/zakat_sadaqat_wiring_test.dart \
-            test/daily_verse_tile_test.dart \
-            test/webp_asset_test.dart \
-            test/mushaf_semantics_test.dart \
-            test/ayah_rects_test.dart \
-            test/tibyan_two_screens_test.dart \
-            test/zz_probe_mushaf_tap_levels_test.dart \
-            test/zz_probe_mushaf_rects_after_load_test.dart \
-            test/qibla_reference_test.dart \
-            test/qibla_needle_screen_test.dart \
-            test/place_picker_test.dart \
-            test/compare_no_audio_test.dart \
-            test/zz_stories_final_test.dart 2>&1 | tee test-gate.log
+          python3 tools/test_gate.py 2>&1 | tee test-gate.log
 
       # كل المستودع: معلومة بس، مش بوابة.
       # رندر إثبات إصلاح الخط (اقتباس القصة + نص الإشعار). مش بوابة: الصور
