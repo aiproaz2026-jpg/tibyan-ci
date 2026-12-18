@@ -43,6 +43,8 @@ for pair in (os.environ.get('IN_EXPECTED_DIFF') or '').split(','):
         k, v = pair.split(':', 1)
         EXPECTED_DIFF[k.strip()] = int(v)
 STRICT = {x.strip() for x in (os.environ.get('IN_STRICT') or '').split(',') if x.strip()}
+# مسارات مصرَّح لها إن تاريخ الطبقة أحدث من الريبو (مراجَعة بالاسم، مش صامتة).
+ALLOW_NEWER = {x.strip() for x in (os.environ.get('IN_ALLOW_NEWER') or '').split(',') if x.strip()}
 WORKSPACE = os.environ.get('GITHUB_WORKSPACE') or os.getcwd()
 REPORT_PATH = os.path.join(WORKSPACE, 'setup-assets-report.txt')
 
@@ -423,6 +425,7 @@ for idx in sorted(zip_paths):
     files = over = diff = diff_untracked = 0
     tracked = untracked = layer_newer = 0
     newer_sample = []
+    diff_newer = []
     with zipfile.ZipFile(path) as z:
         for info in z.infolist():
             if info.is_dir():
@@ -447,12 +450,27 @@ for idx in sorted(zip_paths):
                 diff += 1
                 if not rd:
                     diff_untracked += 1
+                # **الحارس:** الملف ده الطبقة مختلفة فيه عن الشجرة النهائية،
+                # ولو الطبقة أحدث من الريبو يبقى تحديثها اتلغى بصمت. ده اللي
+                # بيمنع البناء (مش إشارة). التاريخ على كل الملفات بيتطبع بس.
+                if rd and zd > rd:
+                    diff_newer.append((rel, zd, rd))
     name = by_role['layer%d' % idx]['name']
     say('layer %d (%s): files=%d overridden=%d different=%d diff_untracked=%d '
         'tracked=%d untracked=%d repoNewer=%d layerNewer=%d'
         % (idx, name, files, over, diff, diff_untracked, tracked, untracked, tracked - layer_newer, layer_newer))
     for s in newer_sample:
-        say('   layer newer than the repo: ' + s)
+        say('   layer newer than the repo (informational): ' + s)
+    blocked = [(r, zd, rd) for (r, zd, rd) in diff_newer if r not in ALLOW_NEWER]
+    allowed = [(r, zd, rd) for (r, zd, rd) in diff_newer if r in ALLOW_NEWER]
+    say('layer %d guard: different=%d newer_in_layer=%d allowlisted=%d blocked=%d'
+        % (idx, diff, len(diff_newer), len(allowed), len(blocked)))
+    for (r, zd, rd) in allowed:
+        say('   allowlisted (reviewed): %s (layer %s > repo %s)' % (r, zd, rd))
+    for (r, zd, rd) in blocked:
+        print('::error::الطبقة %d فيها %s أحدث من الريبو (%s > %s) ومحتواه مختلف — تحديثها اتلغى' % (idx, r, zd, rd))
+    if blocked:
+        fail('الطبقة %d: %d ملف أحدث في الطبقة ومحتواه مختلف (أول واحد: %s)' % (idx, len(blocked), blocked[0][0]))
     exp = EXPECTED_DIFF.get(str(idx))
     if exp is not None:
         mark = 'ok' if diff == exp else 'MISMATCH'
