@@ -94,7 +94,7 @@ jobs:
           flutter test --update-goldens ${{ inputs.update_goldens_for }} 2>&1 | tee goldens.log
           echo "--- produced goldens:"
           ls -la test/goldens/*.png 2>/dev/null | tail -20 || true
-          find test -name '*.png' -newermt '-15 minutes' | sort | tee goldens-new.txt
+          find . -name '*.png' -newermt '-25 minutes' -not -path './.git/*' | sort | tee goldens-new.txt
           test -s goldens-new.txt || { echo "::error::no golden was produced"; exit 1; }
 
       - name: Upload the goldens
@@ -103,7 +103,7 @@ jobs:
         with:
           name: goldens
           path: |
-            src/test/**/*.png
+            src/**/*.png
             src/goldens-new.txt
             src/goldens.log
           if-no-files-found: error
