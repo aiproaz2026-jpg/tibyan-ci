@@ -1,0 +1,82 @@
+name: Audit the asset layers against the code tree (no build)
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        required: true
+        default: 'prayer-fix'
+      assets_tag:
+        required: true
+        default: 'assets-v1'
+permissions:
+  contents: read
+env:
+  PRIVATE_REPO: hazzaalblushi95/tibyan-app
+  GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+  SOURCE_REF: ${{ inputs.source_ref }}
+  ASSETS_TAG: ${{ inputs.assets_tag }}
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Pull the private source tree
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::PRIVATE_REPO_TOKEN is not set"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${PRIVATE_REPO}/tarball/${SOURCE_REF}" -o src.tar.gz
+          mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
+          test -f src/pubspec.yaml
+          echo "asset files from the source tree: $(cd src && find assets -type f | wc -l)"
+
+      - name: Compare every layer against the code tree
+        working-directory: src
+        timeout-minutes: 30
+        env:
+          LAYERS: 'extra-assets-v26.zip,extra-assets-hadith-normalized-v1.zip,extra-assets-mushaf-pages-v2.zip,extra-assets-hadith-grades-v11b.zip'
+        run: |
+          set -uo pipefail
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${ASSETS_TAG}" -o release.json
+          python3 - <<'PY'
+          import hashlib, json, os, urllib.request, zipfile, sys
+          token = os.environ['GH_TOKEN']
+          repo = os.environ['PRIVATE_REPO']
+          layers = [x.strip() for x in os.environ['LAYERS'].split(',') if x.strip()]
+          rel = json.load(open('release.json'))
+          ids = {a['name']: a['id'] for a in rel.get('assets', [])}
+          for name in layers:
+              aid = ids.get(name)
+              if not aid:
+                  print(f'layer {name}: MISSING on the tag'); continue
+              out = 'audit-' + name
+              if not os.path.exists(out):
+                  req = urllib.request.Request(f'https://api.github.com/repos/{repo}/releases/assets/{aid}',
+                                               headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/octet-stream'})
+                  with urllib.request.urlopen(req) as r, open(out, 'wb') as f:
+                      while True:
+                          chunk = r.read(1 << 20)
+                          if not chunk: break
+                          f.write(chunk)
+              files = over = diff = missing = 0
+              names = []
+              with zipfile.ZipFile(out) as z:
+                  for info in z.infolist():
+                      if info.is_dir(): continue
+                      files += 1
+                      if not os.path.exists(info.filename):
+                          missing += 1
+                          continue
+                      over += 1
+                      with z.open(info) as f:
+                          zs = hashlib.sha256(f.read()).hexdigest()
+                      with open(info.filename, 'rb') as f:
+                          ts = hashlib.sha256(f.read()).hexdigest()
+                      if zs != ts:
+                          diff += 1
+                          if len(names) < 10: names.append(info.filename)
+              print(f'LAYER {name}: files={files} absent_from_tree={missing} overridden={over} overridden_and_different={diff}')
+              for n in names: print('   repo copy DIFFERS from layer copy:', n)
+          PY
