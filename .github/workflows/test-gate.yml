@@ -48,6 +48,16 @@ jobs:
             curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
             tar xzf "$f" -C .
           done
+          # الطبقات اللي الشجرة محتاجاها عشان حزمة الأصول تتبني (خط AmiriQuran
+          # وأصول الحديث/المصحف بتيجي من هنا، مش من الريبو).
+          for f in extra-assets-v26.zip extra-assets-hadith-normalized-v1.zip extra-assets-mushaf-pages-v2.zip; do
+            id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='$f'),''))")
+            test -n "$id" || { echo "::error::asset $f missing"; exit 1; }
+            curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
+            unzip -o -q "$f" -d .
+          done
+          # أصول الريبو تغلب الطبقات (نفس ترتيب build.yml)
+          test -f assets/fonts/AmiriQuran-Regular.ttf || { echo "::error::AmiriQuran-Regular.ttf missing after the layers"; exit 1; }
           echo "asset files: $(find assets -type f | wc -l)"
       - name: Dependencies
         timeout-minutes: 20
