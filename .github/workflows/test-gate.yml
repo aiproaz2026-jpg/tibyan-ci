@@ -56,8 +56,17 @@ jobs:
             curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "$f"
             unzip -o -q "$f" -d .
           done
-          # أصول الريبو تغلب الطبقات (نفس ترتيب build.yml)
-          test -f assets/fonts/AmiriQuran-Regular.ttf || { echo "::error::AmiriQuran-Regular.ttf missing after the layers"; exit 1; }
+          # **`assets_override/` فوق الطبقات** (نفس خطوة build.yml): خط
+          # AmiriQuran-Regular.ttf مصدره هنا مش في الشجرة ولا في طبقات الأصول.
+          test -d assets_override || { echo "::error::assets_override is not in the source tree"; exit 1; }
+          while IFS= read -r f; do
+            rel="${f#assets_override/}"
+            mkdir -p "assets/$(dirname "$rel")"
+            cp -f "$f" "assets/$rel"
+          done < <(find assets_override -type f | sort)
+          FSZ=$(stat -c%s assets/fonts/AmiriQuran-Regular.ttf 2>/dev/null || echo 0)
+          echo "AmiriQuran-Regular.ttf: $FSZ bytes"
+          test "$FSZ" -eq 136920 || { echo "::error::AmiriQuran-Regular.ttf is $FSZ bytes, expected 136920"; exit 1; }
           echo "asset files: $(find assets -type f | wc -l)"
       - name: Dependencies
         timeout-minutes: 20
