@@ -437,11 +437,16 @@ jobs:
           LAYERS_EXPECTED_DIFF: '1:111,2:50,3:0'
           # 3 و4 مفروض يكسبوا: أي اختلاف فيهم مش مسموح. 1 و2 مفروض يخسروا.
           LAYERS_STRICT: '3'
+          # **استثناءات مراجَعة**: الملف ده الطبقة أعادت بناءه ١٤ ديسمبر بنسخة
+          # README **أقدم** من الريبو (١٦٬٢٥٨ مقابل ١٧٬٩٠٩ بايت، والريبو فيه قسم
+          # الترقيم). تاريخ الزيب = تاريخ إعادة البناء، مش تاريخ المحتوى.
+          # مراجعة ١٨ ديسمبر: الريبو هو الأحدث. أي ملف تاني يطلع newer = وقفة.
+          LAYER_NEWER_ALLOW: 'assets/hadith/README.md'
         run: |
           set -uo pipefail
           python3 - <<'PY'
           import datetime as _dt
-          import hashlib, json, os, urllib.parse, urllib.request, zipfile
+          import hashlib, json, os, time, urllib.parse, urllib.request, zipfile
           strict = set(x for x in (os.environ.get('LAYERS_STRICT') or '').split(',') if x.strip())
           expected = {}
           for part in (os.environ.get('LAYERS_EXPECTED_DIFF') or '').split(','):
@@ -501,14 +506,19 @@ jobs:
                               continue
                           zd = _dt.datetime(*info.date_time).isoformat()
                           if name not in cache:
-                              try:
-                                  url = '%s?path=%s&per_page=1' % (base, urllib.parse.quote(name))
-                                  req = urllib.request.Request(url, headers=hdrs)
-                                  with urllib.request.urlopen(req, timeout=20) as resp:
-                                      data = json.loads(resp.read().decode())
-                                  cache[name] = data[0]['commit']['committer']['date'] if data else None
-                              except Exception as e:
-                                  cache[name] = None
+                              got = None
+                              url = '%s?path=%s&per_page=1' % (base, urllib.parse.quote(name))
+                              for attempt in range(3):
+                                  try:
+                                      req = urllib.request.Request(url, headers=hdrs)
+                                      with urllib.request.urlopen(req, timeout=20) as resp:
+                                          data = json.loads(resp.read().decode())
+                                      got = data[0]['commit']['committer']['date'] if data else None
+                                      break
+                                  except Exception:
+                                      time.sleep(0.8 * (attempt + 1))
+                              cache[name] = got
+                              time.sleep(0.15)
                           rd = cache[name]
                           if not rd:
                               unknown += 1
@@ -520,9 +530,14 @@ jobs:
                         % (idx, len(rows), checked, unknown, checked - len(newer), len(newer)))
                   if unknown:
                       print('   ::warning::%d files had no date from the API' % unknown)
-                  if newer:
-                      print('::error::layer %d ships %d files NEWER than the repo copy' % (idx, len(newer)))
-                      for name, zd, rd in newer[:20]:
+                  allowed = set(x.strip() for x in (os.environ.get('LAYER_NEWER_ALLOW') or '').split(',') if x.strip())
+                  real = [t for t in newer if t[0] not in allowed]
+                  for name, zd, rd in newer:
+                      if name in allowed:
+                          print('   LAYER NEWER (declared, reviewed): %s layer=%s repo=%s' % (name, zd, rd))
+                  if real:
+                      print('::error::layer %d ships %d files NEWER than the repo copy' % (idx, len(real)))
+                      for name, zd, rd in real[:20]:
                           print('   LAYER NEWER: %s layer=%s repo=%s' % (name, zd, rd))
                       bad += 1
               exp = expected.get(str(idx))
