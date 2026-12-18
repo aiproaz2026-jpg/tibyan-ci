@@ -99,7 +99,8 @@ jobs:
           import re,sys
           try: d=open(sys.argv[1],encoding='utf-8').read()
           except Exception: print('(no dump)'); raise SystemExit
-          t=[x for x in re.findall(r'text="([^"]+)"',d) if x.strip()]
+          t=[x for x in re.findall(r'content-desc="([^"]*)"',d) if x.strip()]
+          t += [x for x in re.findall(r'text="([^"]*)"',d) if x.strip()]
           print(' | '.join(t))
           PY2
           }
