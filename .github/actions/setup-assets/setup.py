@@ -75,10 +75,16 @@ def api_get(url, accept='application/vnd.github+json'):
     return urllib.request.urlopen(req)
 
 
-def download(url, out):
-    with api_get(url, 'application/octet-stream') as r, open(out, 'wb') as f:
+def download(url, out, accept='application/octet-stream'):
+    """نزّل ملف. الـtarball بيرفض `application/octet-stream` (415)، فبياخد JSON."""
+    try:
+        resp = api_get(url, accept)
+    except urllib.error.HTTPError as e:
+        fail('التحميل فشل (%s %s): %s' % (e.code, e.reason, url))
+        return
+    with resp, open(out, 'wb') as f:
         while True:
-            chunk = r.read(1 << 20)
+            chunk = resp.read(1 << 20)
             if not chunk:
                 break
             f.write(chunk)
@@ -126,7 +132,8 @@ say('layers requested: ' + ', '.join(LAYERS))
 # ─────────────────────────── ١) شجرة المصدر ───────────────────────────
 tarball = 'src.tar.gz'
 say('--- 1) source tree: %s@%s' % (REPO, SOURCE_REF))
-download('https://api.github.com/repos/%s/tarball/%s' % (REPO, SOURCE_REF), tarball)
+download('https://api.github.com/repos/%s/tarball/%s' % (REPO, SOURCE_REF), tarball,
+         accept='application/vnd.github+json')
 say('source_tarball_sha256=' + sha256_of(tarball))
 if os.path.isdir(DEST):
     shutil.rmtree(DEST)
@@ -141,7 +148,8 @@ say('source_sha=' + sha)
 
 # ─────────────────────────── release ───────────────────────────
 release = 'release.json'
-download('https://api.github.com/repos/%s/releases/tags/%s' % (REPO, ASSETS_TAG), release)
+download('https://api.github.com/repos/%s/releases/tags/%s' % (REPO, ASSETS_TAG), release,
+         accept='application/vnd.github+json')
 rel = json.load(open(release, encoding='utf-8'))
 ids = {a['name']: a['id'] for a in rel.get('assets', [])}
 say('release %s: %d assets' % (rel.get('tag_name'), len(ids)))
