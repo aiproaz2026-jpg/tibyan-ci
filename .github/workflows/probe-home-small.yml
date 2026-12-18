@@ -104,6 +104,14 @@ jobs:
           adb shell settings put system font_scale 1.0 || true
           sleep 3
           adb exec-out screencap -p > shot-61-home-320x568-x1.0.png
+          # كارت الصلاة تحت الطية — بنسكرول له ونصوّره (هنا بيبان الفيض)
+          adb shell settings put system font_scale 1.5 || true
+          sleep 2
+          adb shell input swipe 160 480 160 200 400; sleep 2
+          adb exec-out screencap -p > shot-62-prayer-card-x1.5.png
+          adb shell input swipe 160 480 160 240 400; sleep 2
+          adb exec-out screencap -p > shot-63-prayer-card-x1.5b.png
+          dump prayer; show prayer
           echo DONE; ls -la shot-*.png
 
       - name: Upload the probe evidence
