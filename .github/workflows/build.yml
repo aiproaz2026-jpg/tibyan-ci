@@ -835,6 +835,7 @@ jobs:
           path: |
             proof/*.png
             src/font-renders.log
+            layer-diff-*.txt
           if-no-files-found: warn
           retention-days: 30
 
