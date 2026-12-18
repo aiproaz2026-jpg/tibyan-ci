@@ -1,0 +1,17 @@
+{
+  "_note": "المصدر الوحيد لبصمات الأصول. أي workflow بيطبّق طبقة يقرا من هنا ويفشل لو الاسم أو البايتات أو sha256 اختلفوا.",
+  "release": {
+    "repo": "hazzaalblushi95/tibyan-app",
+    "tag": "assets-v1",
+    "id": 477665084,
+    "published_at": "2026-12-11T04:14:41Z"
+  },
+  "assets": [
+    {"name": "signing.tar.gz", "id": 863666283, "bytes": 2939, "sha256": "162ccfe15dc348b1c3fa1851dcb24bd96e90f5c83b3ba8b776ce6910ff8dab50", "role": "keystore"},
+    {"name": "tibyan-assets.tar.gz", "id": 863681778, "bytes": 494508658, "sha256": "4d8681c837d20c778544bcf3a484c375fbd3bc6332e342fb52067a2369074172", "role": "base"},
+    {"name": "extra-assets-v26.zip", "id": 873616415, "bytes": 353031014, "sha256": "b6e0d95b4b85d1b22105e463ac396dbac5f50ac00899b04061056830408cfe7c", "role": "layer1"},
+    {"name": "extra-assets-hadith-normalized-v1.zip", "id": 880380598, "bytes": 36206239, "sha256": "269ceb72cda70bea7e3f66293278fb8c582298545292aa665681d5c4895e996d", "role": "layer2"},
+    {"name": "extra-assets-mushaf-pages-v2.zip", "id": 886795041, "bytes": 161317950, "sha256": "c56e4b3f07803f606af1ec1513ebabc110eb68e76ae8b8d9c8af3341ed3aba9c", "role": "layer3"},
+    {"name": "extra-assets-hadith-grades-v11b.zip", "id": 900495913, "bytes": 279790, "sha256": "85e5e76383cb3ff35cb8cb9fa58f6b44b3799923817c710d19a03ed24d09e385", "role": "layer4"}
+  ]
+}
