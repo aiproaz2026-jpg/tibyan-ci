@@ -80,3 +80,34 @@ jobs:
               print(f'LAYER {name}: files={files} absent_from_tree={missing} overridden={over} overridden_and_different={diff}')
               for n in names: print('   repo copy DIFFERS from layer copy:', n)
           PY
+
+      - name: Which layer-1 files does git not track at all?
+        working-directory: src
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          zip=audit-extra-assets-v26.zip
+          test -f "$zip" || { echo "::error::$zip مش موجود — خطوة المقارنة لازم تشتغل الأول"; exit 1; }
+          hist=../srchist
+          rm -rf "$hist"
+          git clone --quiet --filter=blob:none --no-checkout \
+            "https://x-access-token:${GH_TOKEN}@github.com/${PRIVATE_REPO}.git" "$hist"
+          git -C "$hist" rev-parse HEAD > head.txt
+          cat head.txt
+          python3 - "$zip" "$hist" > untracked-layer1.txt <<'PY'
+          import subprocess, sys, zipfile
+          zpath, hist = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(zpath) as z:
+              names = [i.filename for i in z.infolist() if not i.is_dir()]
+          untracked = []
+          for n in names:
+              r = subprocess.run(['git', '-C', hist, 'log', '-1', '--format=%cI', '--', n],
+                                 capture_output=True, text=True).stdout.strip()
+              if not r:
+                  untracked.append(n)
+          print('layer 1: files=%d untracked_in_git=%d' % (len(names), len(untracked)))
+          for n in sorted(untracked):
+              print('   UNTRACKED ' + n)
+          PY
+          cat untracked-layer1.txt
+          test -s untracked-layer1.txt || { echo "::error::untracked-layer1.txt فاضي — الخطوة مقاستش حاجة"; exit 1; }
