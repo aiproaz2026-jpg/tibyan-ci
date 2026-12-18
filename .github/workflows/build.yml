@@ -191,21 +191,6 @@ jobs:
           test "$n" -eq 604 || { echo "::error::the pages layer left $n printed pages instead of 604"; exit 1; }
           echo "after third layer: $(find assets -type f | wc -l) files"
 
-      - name: Layer the fourth extra asset pack on top (hadith grades v11b)
-        working-directory: src
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          if [ -z "${EXTRA_ASSETS_4:-}" ]; then echo "no fourth extra assets layer requested"; exit 0; fi
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_4}'),''))")
-          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_4} missing on tag ${ASSETS_TAG}"; exit 1; }
-          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-4.zip
-          ls -l extra-assets-4.zip
-          unzip -o extra-assets-4.zip -d .
-          echo "grades_final.jsonl bytes=$(stat -c%s assets/hadith/grades_final.jsonl) sha256=$(sha256sum assets/hadith/grades_final.jsonl | cut -d' ' -f1)"
-          echo "after fourth layer: $(find assets -type f | wc -l) files"
-
       - name: بوابة تنظيف نصوص الحديث + جرد الحزمة
         working-directory: src
         timeout-minutes: 10
@@ -399,6 +384,27 @@ jobs:
       # ١٥٠ على عرض ١١٢٠ (١٣٫٤٪) بدل ١٠٫١٪ في المطبوع — وده كان سبب «الكلام
       # ممدود والسطور مضغوطة والنص صغير». `pages_hd` نسخة تانية مفيش كود بيقراها.
       # الحذف هنا **مش في الشجرة**: الأصول بتيجي من طبقة، والقص بيحصل قبل البناء.
+      # **الطبقة الرابعة بعد «الشجرة تكسب» مش قبلها**: `assets/hadith/grades_final.jsonl`
+      # متتبَّع في الريبو (١٣٬٠٨٥٬٢٠٥ بايت = v7b)، وخطوة «Let the code tree win»
+      # بتنسخ أصول الريبو فوق الطبقات فبترجّع الملف القديم. أول رن بالطبقة
+      # الرابعة (٥٠٢٧٣٢٩٠٨٨٤) طلع الـAPK بنفس حجم المتسلّم بالبايت لأن ده حصل.
+      - name: Layer the fourth extra asset pack on top (hadith grades v11b) — AFTER the code tree wins
+        working-directory: src
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          if [ -z "${EXTRA_ASSETS_4:-}" ]; then echo "no fourth extra assets layer requested"; exit 0; fi
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_4}'),''))")
+          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_4} missing on tag ${ASSETS_TAG}"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-4.zip
+          ls -l extra-assets-4.zip
+          unzip -o extra-assets-4.zip -d .
+          got=$(sha256sum assets/hadith/grades_final.jsonl | cut -d' ' -f1)
+          echo "grades_final.jsonl bytes=$(stat -c%s assets/hadith/grades_final.jsonl) sha256=$got"
+          test "$got" = "379f9d87a084e9f920a21219de99ec72c0234174b828ed7adefe55b969de37f9" \
+            || { echo "::error::grades_final.jsonl after the fourth layer is not v11b (sha256 $got)"; exit 1; }
+
       - name: Re-encode the printed pages and prune the re-typeset lines
         working-directory: src
         timeout-minutes: 15
