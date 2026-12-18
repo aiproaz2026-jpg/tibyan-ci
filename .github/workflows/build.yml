@@ -435,14 +435,12 @@ jobs:
           # بيقيس شجرة تانية — الريبو لوحده — فمش نفس القياس.)
           # أي Z أعلى = حد غيّر حاجة ⇒ وقفة.
           LAYERS_EXPECTED_DIFF: '1:111,2:50,3:0'
-          # آخر تاريخ معتمد لحزم الأصول (v26: ١١–١٣ ديسمبر). أي ملف في طبقة
-          # بتاريخ بعد كده ومختلف عن الشجرة = تحديث جوّه الطبقة اتلغى بصمت.
-          ASSETS_LAYER_CUTOFF: '2026-12-13'
           # 3 و4 مفروض يكسبوا: أي اختلاف فيهم مش مسموح. 1 و2 مفروض يخسروا.
           LAYERS_STRICT: '3'
         run: |
           set -uo pipefail
           python3 - <<'PY'
+          import datetime as _dt
           import hashlib, json, os, zipfile
           strict = set(x for x in (os.environ.get('LAYERS_STRICT') or '').split(',') if x.strip())
           expected = {}
@@ -481,24 +479,44 @@ jobs:
               print(f'layer {idx} ({name}): files={files} overridden={over} overridden_and_different={diff}')
               with open('../layer-diff-%d.txt' % idx, 'w') as f:
                   f.write('\n'.join(rows) + '\n')
-              # **حارس الاتجاه**: أي ملف في الطبقة تاريخه بعد القطع المعتمد
-              # (ASSETS_LAYER_CUTOFF) ونسخته مختلفة عن الشجرة ⇒ الطبقة جابت
-              # تحديث والريبو مسحه. القاعدة «الشجرة تكسب» ترتيب مش حقيقة.
-              cutoff = (os.environ.get('ASSETS_LAYER_CUTOFF') or '').strip()
-              if cutoff:
-                  import datetime as _dt
-                  late = []
+              # **حارس الاتجاه الحقيقي**: لكل ملف مختلف، نقارن تاريخ ملف
+              # الطبقة (من الزيب) بآخر تاريخ كوميت ليه في الريبو
+              # (`assets-dates.tsv`، مولّد من git). الطبقة أحدث ⇒ الطبقة جابت
+              # تحديث والريبو مسحه ⇒ فشل. «الشجرة تكسب» قاعدة ترتيب مش حقيقة.
+              newer = []
+              dates = {}
+              try:
+                  with open('../assets-dates.tsv', encoding='utf-8') as f:
+                      for line in f:
+                          line = line.rstrip('\n')
+                          if not line or line.startswith('#'):
+                              continue
+                          parts = line.split('\t')
+                          if len(parts) == 2:
+                              dates[parts[0]] = parts[1]
+              except FileNotFoundError:
+                  print('::error::assets-dates.tsv is missing — the direction guard cannot run')
+                  bad += 1
+              if dates:
                   with zipfile.ZipFile(path) as z2:
-                      for info in z2.infolist():
-                          if info.is_dir(): continue
-                          d = _dt.datetime(*info.date_time).date().isoformat()
-                          if d > cutoff and info.filename in [r.split('\t')[0] for r in rows]:
-                              late.append('%s (%s)' % (info.filename, d))
-                  if late:
-                      print('::error::layer %d ships %d files newer than the approved cutoff %s AND different from the tree' % (idx, len(late), cutoff))
-                      for n in late[:20]: print('   newer than cutoff:', n)
+                      for r in rows:
+                          name = r.split('\t')[0]
+                          rd = dates.get(name)
+                          if not rd:
+                              continue
+                          try:
+                              info = z2.getinfo(name)
+                          except KeyError:
+                              continue
+                          zd = _dt.datetime(*info.date_time).isoformat()
+                          if zd > rd:
+                              newer.append((name, zd, rd))
+                  print('   layer %d direction: repoNewer=%d layerNewer=%d' % (idx, len(rows) - len(newer), len(newer)))
+                  if newer:
+                      print('::error::layer %d ships %d files NEWER than the repo copy' % (idx, len(newer)))
+                      for name, zd, rd in newer[:20]:
+                          print('   LAYER NEWER: %s layer=%s repo=%s' % (name, zd, rd))
                       bad += 1
-              for n in names: print('   the repo copy DIFFERS from the layer copy:', n)
               exp = expected.get(str(idx))
               # **الطبقة ٤: العلامة التانية** — اتطبّقت فعلًا (ملف الشجرة =
               # ملف الزيب). لو اتشالت، الشجرة بترجع v7b وdiff بيبقى ١ ⇒ فشل.
