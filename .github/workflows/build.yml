@@ -384,6 +384,52 @@ jobs:
       # ١٥٠ على عرض ١١٢٠ (١٣٫٤٪) بدل ١٠٫١٪ في المطبوع — وده كان سبب «الكلام
       # ممدود والسطور مضغوطة والنص صغير». `pages_hd` نسخة تانية مفيش كود بيقراها.
       # الحذف هنا **مش في الشجرة**: الأصول بتيجي من طبقة، والقص بيحصل قبل البناء.
+      # **جرد الطبقات بعد «الشجرة تكسب»**: أي ملف في طبقة وموجود كمان في الريبو
+      # بيتمسح بصمت (زي grades_final.jsonl في الرن 50273290884). الخطوة دي بتطبع
+      # لكل طبقة: عدد ملفاتها، وعدد اللي الريبو غلبها، وأسماء أول ١٠ منهم.
+      # بتفشل بس على الطبقات اللي في LAYERS_STRICT (اللي هدفها بيانات مش كود).
+      - name: Audit the asset layers against the code tree
+        working-directory: src
+        timeout-minutes: 15
+        env:
+          LAYERS_STRICT: '4'
+        run: |
+          set -uo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          strict = set(x for x in (os.environ.get('LAYERS_STRICT') or '').split(',') if x.strip())
+          layers = [(1, os.environ.get('EXTRA_ASSETS')), (2, os.environ.get('EXTRA_ASSETS_2')),
+                    (3, os.environ.get('EXTRA_ASSETS_3')), (4, os.environ.get('EXTRA_ASSETS_4'))]
+          zips = {1: 'extra-assets.zip', 2: 'extra-assets-2.zip', 3: 'extra-assets-3.zip', 4: 'extra-assets-4.zip'}
+          bad = 0
+          for idx, name in layers:
+              if not name:
+                  print(f'layer {idx}: not requested'); continue
+              path = zips.get(idx)
+              if not path or not os.path.exists(path):
+                  print(f'layer {idx} ({name}): zip not present in the workspace, skipped'); continue
+              files = over = 0
+              names = []
+              with zipfile.ZipFile(path) as z:
+                  for info in z.infolist():
+                      if info.is_dir(): continue
+                      files += 1
+                      if not os.path.exists(info.filename): continue
+                      with z.open(info) as f:
+                          zs = hashlib.sha256(f.read()).hexdigest()
+                      with open(info.filename, 'rb') as f:
+                          ts = hashlib.sha256(f.read()).hexdigest()
+                      if zs != ts:
+                          over += 1
+                          if len(names) < 10: names.append(info.filename)
+              print(f'layer {idx} ({name}): files={files} overridden_by_code_tree={over}')
+              for n in names: print('   repo wins over layer:', n)
+              if over and str(idx) in strict:
+                  print(f'::error::layer {idx} was overridden by the code tree for {over} files')
+                  bad += 1
+          raise SystemExit(1 if bad else 0)
+          PY
+
       # **الطبقة الرابعة بعد «الشجرة تكسب» مش قبلها**: `assets/hadith/grades_final.jsonl`
       # متتبَّع في الريبو (١٣٬٠٨٥٬٢٠٥ بايت = v7b)، وخطوة «Let the code tree win»
       # بتنسخ أصول الريبو فوق الطبقات فبترجّع الملف القديم. أول رن بالطبقة
