@@ -399,6 +399,23 @@ jobs:
           test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_4} missing on tag ${ASSETS_TAG}"; exit 1; }
           curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-4.zip
           ls -l extra-assets-4.zip
+          # **علامة ١: الطبقة لازم تكون مختلفة عن الشجرة قبلها.** قياس بعد
+          # التطبيق بيطلع صفر دايمًا، فمش بيقول إن الطبقة عملت حاجة. هنا
+          # نقارن الزيب بالشجرة **قبل** فك الضغط: لو مطابق، الطبقة زينة.
+          python3 - <<'PY2'
+          import hashlib, zipfile
+          with zipfile.ZipFile('extra-assets-4.zip') as z:
+              entry = 'assets/hadith/grades_final.jsonl'
+              zs = hashlib.sha256(z.read(entry)).hexdigest()
+          try:
+              ts = hashlib.sha256(open(entry, 'rb').read()).hexdigest()
+          except FileNotFoundError:
+              ts = '(missing)'
+          print(f'layer4_before: tree={ts} zip={zs} differs={"yes" if zs != ts else "NO"}')
+          if zs == ts:
+              print('::error::the fourth layer is identical to the tree — it changes nothing')
+              raise SystemExit(1)
+          PY2
           unzip -o extra-assets-4.zip -d .
           got=$(sha256sum assets/hadith/grades_final.jsonl | cut -d' ' -f1)
           echo "grades_final.jsonl bytes=$(stat -c%s assets/hadith/grades_final.jsonl) sha256=$got"
@@ -417,9 +434,9 @@ jobs:
           # 1:111 · 2:50 · 3:0 · 4:0. (الـ٧٨ القديم كان من layer-audit اللي
           # بيقيس شجرة تانية — الريبو لوحده — فمش نفس القياس.)
           # أي Z أعلى = حد غيّر حاجة ⇒ وقفة.
-          LAYERS_EXPECTED_DIFF: '1:111,2:50,3:0,4:0'
+          LAYERS_EXPECTED_DIFF: '1:111,2:50,3:0'
           # 3 و4 مفروض يكسبوا: أي اختلاف فيهم مش مسموح. 1 و2 مفروض يخسروا.
-          LAYERS_STRICT: '3,4'
+          LAYERS_STRICT: '3'
         run: |
           set -uo pipefail
           python3 - <<'PY'
@@ -459,6 +476,13 @@ jobs:
               print(f'layer {idx} ({name}): files={files} overridden={over} overridden_and_different={diff}')
               for n in names: print('   the repo copy DIFFERS from the layer copy:', n)
               exp = expected.get(str(idx))
+              # **الطبقة ٤: العلامة التانية** — اتطبّقت فعلًا (ملف الشجرة =
+              # ملف الزيب). لو اتشالت، الشجرة بترجع v7b وdiff بيبقى ١ ⇒ فشل.
+              if str(idx) == '4' and over == 1 and diff == 0:
+                  print('   layer 4 applied: the tree file equals the layer file')
+              elif str(idx) == '4' and not (over == 1 and diff == 0):
+                  print('::error::layer 4 was NOT applied (overridden=%d diff=%d)' % (over, diff))
+                  bad += 1
               if exp is not None and diff > exp:
                   print(f'::error::layer {idx}: overridden_and_different={diff} is above the frozen baseline {exp}')
                   bad += 1
