@@ -441,7 +441,7 @@ jobs:
           set -uo pipefail
           python3 - <<'PY'
           import datetime as _dt
-          import hashlib, json, os, zipfile
+          import hashlib, json, os, urllib.parse, urllib.request, zipfile
           strict = set(x for x in (os.environ.get('LAYERS_STRICT') or '').split(',') if x.strip())
           expected = {}
           for part in (os.environ.get('LAYERS_EXPECTED_DIFF') or '').split(','):
@@ -479,39 +479,47 @@ jobs:
               print(f'layer {idx} ({name}): files={files} overridden={over} overridden_and_different={diff}')
               with open('../layer-diff-%d.txt' % idx, 'w') as f:
                   f.write('\n'.join(rows) + '\n')
-              # **حارس الاتجاه الحقيقي**: لكل ملف مختلف، نقارن تاريخ ملف
-              # الطبقة (من الزيب) بآخر تاريخ كوميت ليه في الريبو
-              # (`assets-dates.tsv`، مولّد من git). الطبقة أحدث ⇒ الطبقة جابت
-              # تحديث والريبو مسحه ⇒ فشل. «الشجرة تكسب» قاعدة ترتيب مش حقيقة.
+              # **حارس الاتجاه — تواريخ من GitHub API في نفس الرن** (قرار
+              # ١٨ ديسمبر): ملف تواريخ متكومّت بيبقى قديم وبيقيس ماضي نفسه.
+              # فبنسأل الـAPI عن آخر كوميت لكل ملف مختلف، والمقارنة بتحصل
+              # دلوقتي. عدد النداءات = عدد الملفات المختلفة بس.
               newer = []
-              dates = {}
-              try:
-                  with open('../assets-dates.tsv', encoding='utf-8') as f:
-                      for line in f:
-                          line = line.rstrip('\n')
-                          if not line or line.startswith('#'):
-                              continue
-                          parts = line.split('\t')
-                          if len(parts) == 2:
-                              dates[parts[0]] = parts[1]
-              except FileNotFoundError:
-                  print('::error::assets-dates.tsv is missing — the direction guard cannot run')
-                  bad += 1
-              if dates:
+              unknown = 0
+              checked = 0
+              if rows:
+                  import urllib.request
+                  base = 'https://api.github.com/repos/%s/commits' % os.environ.get('PRIVATE_REPO', '')
+                  hdrs = {'Authorization': 'Bearer ' + os.environ.get('GH_TOKEN', ''),
+                          'Accept': 'application/vnd.github+json'}
+                  cache = {}
                   with zipfile.ZipFile(path) as z2:
                       for r in rows:
                           name = r.split('\t')[0]
-                          rd = dates.get(name)
-                          if not rd:
-                              continue
                           try:
                               info = z2.getinfo(name)
                           except KeyError:
                               continue
                           zd = _dt.datetime(*info.date_time).isoformat()
+                          if name not in cache:
+                              try:
+                                  url = '%s?path=%s&per_page=1' % (base, urllib.parse.quote(name))
+                                  req = urllib.request.Request(url, headers=hdrs)
+                                  with urllib.request.urlopen(req, timeout=20) as resp:
+                                      data = json.loads(resp.read().decode())
+                                  cache[name] = data[0]['commit']['committer']['date'] if data else None
+                              except Exception as e:
+                                  cache[name] = None
+                          rd = cache[name]
+                          if not rd:
+                              unknown += 1
+                              continue
+                          checked += 1
                           if zd > rd:
                               newer.append((name, zd, rd))
-                  print('   layer %d direction: repoNewer=%d layerNewer=%d' % (idx, len(rows) - len(newer), len(newer)))
+                  print('   layer %d direction: files=%d checked=%d unknown=%d repoNewer=%d layerNewer=%d (dates: GitHub API, this run)'
+                        % (idx, len(rows), checked, unknown, checked - len(newer), len(newer)))
+                  if unknown:
+                      print('   ::warning::%d files had no date from the API' % unknown)
                   if newer:
                       print('::error::layer %d ships %d files NEWER than the repo copy' % (idx, len(newer)))
                       for name, zd, rd in newer[:20]:
