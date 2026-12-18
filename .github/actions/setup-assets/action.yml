@@ -1,0 +1,95 @@
+name: setup-assets
+description: >
+  تركيب شجرة المصدر مع طبقات الأصول — المكان الوحيد اللي بيعرف الترتيب والبصمات.
+  الـworkflows بتنده الـaction دي، ومحدش فيهم بيكتب طبقة بنفسه.
+
+inputs:
+  source_ref:
+    description: 'الكوميت أو الفرع في الريبو الخاص'
+    required: true
+  repo:
+    description: 'الريبو الخاص'
+    required: false
+    default: 'hazzaalblushi95/tibyan-app'
+  token:
+    description: 'توكين قراءة على الريبو الخاص (بينزل في متغير بيئة، مش في سطر أوامر)'
+    required: true
+  dest:
+    description: 'مجلد الشجرة'
+    required: false
+    default: 'src'
+  assets_tag:
+    description: 'tag الـrelease اللي فيه الحزم'
+    required: false
+    default: 'assets-v1'
+  layers_file:
+    description: 'جدول البصمات — المصدر الوحيد'
+    required: false
+    default: '.github/asset-layers.json'
+  layers:
+    description: 'أدوار الطبقات اللي تتطبّق، بالترتيب'
+    required: false
+    default: 'layer1,layer2,layer3,layer4'
+  include_signing:
+    description: 'نزّل signing.tar.gz كمان (البناء اللي بيوقّع)'
+    required: false
+    default: 'false'
+  hadith_gate:
+    description: 'شغّل بوابة تنظيف نصوص الحديث (قراءة فقط، مش بتعدّل)'
+    required: false
+    default: 'true'
+  expected_diff:
+    description: 'عدد الملفات المختلفة المتوقّع لكل طبقة، مثال 1:111,2:50,3:0'
+    required: false
+    default: '1:111,2:50,3:0'
+  strict:
+    description: 'الطبقات اللي expected_diff بيتفرض عليها'
+    required: false
+    default: '3'
+
+outputs:
+  source_sha:
+    description: 'الكوميت اللي اتبنى'
+    value: ${{ steps.run.outputs.source_sha }}
+  report:
+    description: 'مسار تقرير الأرقام'
+    value: ${{ steps.run.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    # التاريخ بدون ملفات: `blob:none` بينزّل الكوميتات بس، فبنقدر نسأل
+    # `git log -1 -- <path>` محليًا بدل شبكة. من **نفس الكوميت** اللي بيتبني.
+    - name: Repo history for the direction guard (blobs excluded)
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ inputs.repo }}
+        ref: ${{ inputs.source_ref }}
+        token: ${{ inputs.token }}
+        fetch-depth: 0
+        filter: blob:none
+        path: ${{ inputs.dest }}-hist
+
+    - name: Build the tree (source + asset layers + assertions + numbers)
+      id: run
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        IN_REPO: ${{ inputs.repo }}
+        IN_SOURCE_REF: ${{ inputs.source_ref }}
+        IN_DEST: ${{ inputs.dest }}
+        IN_ASSETS_TAG: ${{ inputs.assets_tag }}
+        IN_TABLE: ${{ inputs.layers_file }}
+        IN_LAYERS: ${{ inputs.layers }}
+        IN_SIGNING: ${{ inputs.include_signing }}
+        IN_HADITH_GATE: ${{ inputs.hadith_gate }}
+        IN_EXPECTED_DIFF: ${{ inputs.expected_diff }}
+        IN_STRICT: ${{ inputs.strict }}
+      run: |
+        set -euo pipefail
+        test -n "${GH_TOKEN:-}" || { echo "::error::token is empty — PRIVATE_REPO_TOKEN مش متظبّط"; exit 1; }
+        ACTION_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        # لو الـaction محلي، المسار بيبقى جوه الـworkspace.
+        [ -f "$ACTION_DIR/setup.py" ] || ACTION_DIR="$GITHUB_WORKSPACE/.github/actions/setup-assets"
+        test -f "$ACTION_DIR/setup.py" || { echo "::error::setup.py مش موجود جنب الـaction"; exit 1; }
+        python3 "$ACTION_DIR/setup.py"
