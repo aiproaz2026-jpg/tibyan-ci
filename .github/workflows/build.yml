@@ -435,6 +435,9 @@ jobs:
           # بيقيس شجرة تانية — الريبو لوحده — فمش نفس القياس.)
           # أي Z أعلى = حد غيّر حاجة ⇒ وقفة.
           LAYERS_EXPECTED_DIFF: '1:111,2:50,3:0'
+          # آخر تاريخ معتمد لحزم الأصول (v26: ١١–١٣ ديسمبر). أي ملف في طبقة
+          # بتاريخ بعد كده ومختلف عن الشجرة = تحديث جوّه الطبقة اتلغى بصمت.
+          ASSETS_LAYER_CUTOFF: '2026-12-13'
           # 3 و4 مفروض يكسبوا: أي اختلاف فيهم مش مسموح. 1 و2 مفروض يخسروا.
           LAYERS_STRICT: '3'
         run: |
@@ -460,6 +463,7 @@ jobs:
                   print(f'layer {idx} ({name}): zip not present in the workspace, skipped'); continue
               files = over = diff = 0
               names = []
+              rows = []
               with zipfile.ZipFile(path) as z:
                   for info in z.infolist():
                       if info.is_dir(): continue
@@ -473,7 +477,27 @@ jobs:
                       if zs != ts:
                           diff += 1
                           if len(names) < 10: names.append(info.filename)
+                          rows.append('%s\t%s\t%s' % (info.filename, zs[:12], ts[:12]))
               print(f'layer {idx} ({name}): files={files} overridden={over} overridden_and_different={diff}')
+              with open('../layer-diff-%d.txt' % idx, 'w') as f:
+                  f.write('\n'.join(rows) + '\n')
+              # **حارس الاتجاه**: أي ملف في الطبقة تاريخه بعد القطع المعتمد
+              # (ASSETS_LAYER_CUTOFF) ونسخته مختلفة عن الشجرة ⇒ الطبقة جابت
+              # تحديث والريبو مسحه. القاعدة «الشجرة تكسب» ترتيب مش حقيقة.
+              cutoff = (os.environ.get('ASSETS_LAYER_CUTOFF') or '').strip()
+              if cutoff:
+                  import datetime as _dt
+                  late = []
+                  with zipfile.ZipFile(path) as z2:
+                      for info in z2.infolist():
+                          if info.is_dir(): continue
+                          d = _dt.datetime(*info.date_time).date().isoformat()
+                          if d > cutoff and info.filename in [r.split('\t')[0] for r in rows]:
+                              late.append('%s (%s)' % (info.filename, d))
+                  if late:
+                      print('::error::layer %d ships %d files newer than the approved cutoff %s AND different from the tree' % (idx, len(late), cutoff))
+                      for n in late[:20]: print('   newer than cutoff:', n)
+                      bad += 1
               for n in names: print('   the repo copy DIFFERS from the layer copy:', n)
               exp = expected.get(str(idx))
               # **الطبقة ٤: العلامة التانية** — اتطبّقت فعلًا (ملف الشجرة =
