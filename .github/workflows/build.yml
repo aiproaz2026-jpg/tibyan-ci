@@ -384,6 +384,27 @@ jobs:
       # ١٥٠ على عرض ١١٢٠ (١٣٫٤٪) بدل ١٠٫١٪ في المطبوع — وده كان سبب «الكلام
       # ممدود والسطور مضغوطة والنص صغير». `pages_hd` نسخة تانية مفيش كود بيقراها.
       # الحذف هنا **مش في الشجرة**: الأصول بتيجي من طبقة، والقص بيحصل قبل البناء.
+      # **الطبقة الرابعة بعد «الشجرة تكسب» مش قبلها**: `assets/hadith/grades_final.jsonl`
+      # متتبَّع في الريبو (١٣٬٠٨٥٬٢٠٥ بايت = v7b)، وخطوة «Let the code tree win»
+      # بتنسخ أصول الريبو فوق الطبقات فبترجّع الملف القديم. أول رن بالطبقة
+      # الرابعة (٥٠٢٧٣٢٩٠٨٨٤) طلع الـAPK بنفس حجم المتسلّم بالبايت لأن ده حصل.
+      - name: Layer the fourth extra asset pack on top (hadith grades v11b) — AFTER the code tree wins
+        working-directory: src
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          if [ -z "${EXTRA_ASSETS_4:-}" ]; then echo "no fourth extra assets layer requested"; exit 0; fi
+          api="https://api.github.com/repos/${PRIVATE_REPO}"
+          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_4}'),''))")
+          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_4} missing on tag ${ASSETS_TAG}"; exit 1; }
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-4.zip
+          ls -l extra-assets-4.zip
+          unzip -o extra-assets-4.zip -d .
+          got=$(sha256sum assets/hadith/grades_final.jsonl | cut -d' ' -f1)
+          echo "grades_final.jsonl bytes=$(stat -c%s assets/hadith/grades_final.jsonl) sha256=$got"
+          test "$got" = "379f9d87a084e9f920a21219de99ec72c0234174b828ed7adefe55b969de37f9" \
+            || { echo "::error::grades_final.jsonl after the fourth layer is not v11b (sha256 $got)"; exit 1; }
+
       # **جرد الطبقات بعد «الشجرة تكسب»**: أي ملف في طبقة وموجود كمان في الريبو
       # بيتمسح بصمت (زي grades_final.jsonl في الرن 50273290884). الخطوة دي بتطبع
       # لكل طبقة: عدد ملفاتها، وعدد اللي الريبو غلبها، وأسماء أول ١٠ منهم.
@@ -392,9 +413,11 @@ jobs:
         working-directory: src
         timeout-minutes: 15
         env:
-          # الباسلاين المجمّد (رن layer-audit 50284072663 على prayer-fix):
-          # 1:78 · 2:50 · 3:0 · 4:1. أي Z أعلى = حد غيّر حاجة ⇒ وقفة.
-          LAYERS_EXPECTED_DIFF: '1:78,2:50,3:0,4:1'
+          # الباسلاين المجمّد **من شجرة البناء نفسها** (بناء 50361396648):
+          # 1:111 · 2:50 · 3:0 · 4:0. (الـ٧٨ القديم كان من layer-audit اللي
+          # بيقيس شجرة تانية — الريبو لوحده — فمش نفس القياس.)
+          # أي Z أعلى = حد غيّر حاجة ⇒ وقفة.
+          LAYERS_EXPECTED_DIFF: '1:111,2:50,3:0,4:0'
           # 3 و4 مفروض يكسبوا: أي اختلاف فيهم مش مسموح. 1 و2 مفروض يخسروا.
           LAYERS_STRICT: '3,4'
         run: |
@@ -446,27 +469,6 @@ jobs:
                   print(f'   baseline for layer {idx}: expected {exp}, got {diff} (ok)')
           raise SystemExit(1 if bad else 0)
           PY
-
-      # **الطبقة الرابعة بعد «الشجرة تكسب» مش قبلها**: `assets/hadith/grades_final.jsonl`
-      # متتبَّع في الريبو (١٣٬٠٨٥٬٢٠٥ بايت = v7b)، وخطوة «Let the code tree win»
-      # بتنسخ أصول الريبو فوق الطبقات فبترجّع الملف القديم. أول رن بالطبقة
-      # الرابعة (٥٠٢٧٣٢٩٠٨٨٤) طلع الـAPK بنفس حجم المتسلّم بالبايت لأن ده حصل.
-      - name: Layer the fourth extra asset pack on top (hadith grades v11b) — AFTER the code tree wins
-        working-directory: src
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          if [ -z "${EXTRA_ASSETS_4:-}" ]; then echo "no fourth extra assets layer requested"; exit 0; fi
-          api="https://api.github.com/repos/${PRIVATE_REPO}"
-          id=$(python3 -c "import json;d=json.load(open('release.json'));print(next((a['id'] for a in d.get('assets',[]) if a['name']=='${EXTRA_ASSETS_4}'),''))")
-          test -n "$id" || { echo "::error::asset ${EXTRA_ASSETS_4} missing on tag ${ASSETS_TAG}"; exit 1; }
-          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o extra-assets-4.zip
-          ls -l extra-assets-4.zip
-          unzip -o extra-assets-4.zip -d .
-          got=$(sha256sum assets/hadith/grades_final.jsonl | cut -d' ' -f1)
-          echo "grades_final.jsonl bytes=$(stat -c%s assets/hadith/grades_final.jsonl) sha256=$got"
-          test "$got" = "379f9d87a084e9f920a21219de99ec72c0234174b828ed7adefe55b969de37f9" \
-            || { echo "::error::grades_final.jsonl after the fourth layer is not v11b (sha256 $got)"; exit 1; }
 
       - name: Re-encode the printed pages and prune the re-typeset lines
         working-directory: src
