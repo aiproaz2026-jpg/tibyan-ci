@@ -654,6 +654,12 @@ jobs:
         run: |
           python3 tools/verify_story_sources.py .
 
+      # ⚠️ قاعدة (الأب، ١٨ ديسمبر): **أي كوميت بيلمس `lib/` أو `integration_test/`
+      # أو `pubspec.yaml` لازم يتعمله precheck (analyze) قبل ما يتحسب موجود.**
+      # السبب: كوميت `d39d6e7` فيه `Undefined name 'found'` في
+      # `integration_test/audit_all_test.dart` وعدّى من غير بناء، وفشّل
+      # بناء ١٨ ديسمبر. خطوة `flutter analyze` هنا **مابتغطيش integration_test**،
+      # فالفجوة كانت هناك — `precheck.yml` بيغطيها.
       # ⚠️ قاعدة (الأب، ١٧ ديسمبر): قايمة ملفات البوابة **تتولّد** من `test/`
       # (كل ملف مش بيستخدم `toImage`/`matchesGoldenFile`) — **ممنوع تتكتب بالإيد**.
       # السبب: القايمة اليدوية كانت ١٩ ملف من ٤٩٧ = ٤٪ تغطية، والبوابة «عدّت»
