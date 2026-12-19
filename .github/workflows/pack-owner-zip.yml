@@ -117,6 +117,20 @@ jobs:
           echo "firebase key files: $(wc -l < /tmp/firebase_keys.txt 2>/dev/null || echo 0)"
           echo "SECRET SCAN: CLEAN (no keystore, no private key, no github token)"
 
+      - name: Exclude the mushaf pages (owner's order)
+        run: |
+          set -euo pipefail
+          P=src/assets/mushaf/pages
+          if [ -d "$P" ]; then
+            echo "pages found: $(find "$P" -type f | wc -l) files, $(du -sh "$P" | cut -f1)"
+            echo "note: the base tarball already carries them, so skipping layer3 was not enough"
+            rm -rf "$P"
+            echo "removed $P"
+          else
+            echo "$P not present"
+          fi
+          echo "pages after removal: $(find src/assets/mushaf/pages -type f 2>/dev/null | wc -l)"
+
       - name: Inventory before packing
         run: |
           set -euo pipefail
