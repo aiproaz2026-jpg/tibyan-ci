@@ -18,6 +18,10 @@ on:
         description: 'Set to "yes" ONLY for diagnosis. This repo is public, so a kept zip is downloadable by any signed-in GitHub account. Default: not kept.'
         required: false
         default: ''
+      release_asset:
+        description: 'Set to "yes" to publish the zip as a release asset on the PRIVATE repo (tibyan-app). This is the delivery path.'
+        required: false
+        default: ''
 permissions:
   contents: read
 env:
@@ -230,6 +234,31 @@ jobs:
           path: out/*.zip
           if-no-files-found: error
           retention-days: 1
+
+      - name: Publish the zip as a release asset on the private repo
+        if: ${{ inputs.release_asset == 'yes' }}
+        run: |
+          set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo "::error::token is empty"; exit 1; }
+          NAME="$ZIP_NAME"
+          TAG="source-$NAME"
+          API="https://api.github.com/repos/$PRIVATE_REPO"
+          echo "release tag: $TAG"
+          REL=$(curl -sS -H "Authorization: token $GH_TOKEN" "$API/releases/tags/$TAG" || true)
+          ID=$(printf '%s' "$REL" | jq -r '.id // empty' 2>/dev/null || true)
+          if [ -z "$ID" ]; then
+            BODY=$(jq -nc --arg tag "$TAG" --arg name "نسخة الشجرة $NAME" --arg body "نسخة كاملة من شجرة تبيان عند الكوميت المذكور في اسم الملف. صفحات المصحف مستبعدة بأمر المالك، وموجودة في release assets-v1 كـ extra-assets-mushaf-pages-v2.zip." '{tag_name:$tag, name:$name, body:$body, draft:false}')
+            REL=$(curl -sS -X POST -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/releases" -d "$BODY")
+            ID=$(printf '%s' "$REL" | jq -r '.id // empty' 2>/dev/null || true)
+          fi
+          test -n "$ID" || { echo "::error::مش قادر أعمل release"; printf '%s\n' "$REL"; exit 1; }
+          echo "RELEASE_ID $ID"
+          printf '%s' "$REL" | jq -r '"RELEASE_URL \(.html_url // "")"'
+          echo "asset bytes on disk: $(stat -c%s "out/$NAME.zip")"
+          RESP=$(curl -sS --max-time 1800 -X POST -H "Authorization: token $GH_TOKEN" -H "Content-Type: application/zip" --data-binary "@out/$NAME.zip" "https://uploads.github.com/repos/$PRIVATE_REPO/releases/$ID/assets?name=$NAME.zip")
+          printf '%s' "$RESP" > asset.json
+          jq -r '"ASSET_ID \(.id // "")", "ASSET_NAME \(.name // "")", "ASSET_BYTES \(.size // "")", "ASSET_URL \(.browser_download_url // "")"' asset.json
+          test -n "$(jq -r '.size // empty' asset.json)" || { echo "::error::الـasset مالوش حجم"; cat asset.json; exit 1; }
 
       - name: Upload to gofile (only when the owner has approved that host)
         if: ${{ inputs.public_host == 'gofile-approved' }}
