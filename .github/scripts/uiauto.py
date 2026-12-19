@@ -9,7 +9,7 @@ def load(path='ui.xml'):
         return ''
 
 
-def find(xml, label):
+def _nodes(xml):
     for m in re.finditer(r'<node[^>]*>', xml):
         tag = m.group(0)
         t = re.search(r'text="([^"]*)"', tag)
@@ -17,8 +17,18 @@ def find(xml, label):
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
         if not b:
             continue
-        val = (t.group(1) if t else '') + ' ' + (c.group(1) if c else '')
-        if label in val:
+        yield (t.group(1) if t else ''), (c.group(1) if c else ''), b
+
+
+def find(xml, label):
+    # المطابقة الحرفية الأول: نص الرسالة ممكن يحتوي الكلمة نفسها (زي «Allow … to
+    # send you notifications?») وإحنا عايزين الزرار مش الرسالة.
+    for text, desc, b in _nodes(xml):
+        if text.strip() == label or desc.strip() == label:
+            x1, y1, x2, y2 = map(int, b.groups())
+            return (x1 + x2) // 2, (y1 + y2) // 2
+    for text, desc, b in _nodes(xml):
+        if label in text or label in desc:
             x1, y1, x2, y2 = map(int, b.groups())
             return (x1 + x2) // 2, (y1 + y2) // 2
     return None
