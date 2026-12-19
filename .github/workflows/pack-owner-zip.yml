@@ -10,6 +10,10 @@ on:
         description: 'Set to "gofile-approved" ONLY after the owner has chosen gofile.io for this file'
         required: false
         default: ''
+      layers:
+        description: 'Asset layers to unpack. The owner asked to leave the mushaf pages out: layer1,layer2,layer4'
+        required: false
+        default: 'layer1,layer2,layer4'
 permissions:
   contents: read
 env:
@@ -30,6 +34,7 @@ jobs:
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           dest: src
           include_signing: 'false'
+          layers: ${{ inputs.layers }}
 
       - name: Record the exact commit
         working-directory: src
@@ -74,6 +79,15 @@ jobs:
           - التوقيع (الـkeystore) **مش موجود هنا** بقصد. البناء بيطلع APK غير موقّع للتجربة.
           - الأصول في الشجرة الأصلية بتتبني من طبقات في release خاص؛ هنا **مفكوكة** فمفيش داعي لأي تنزيل.
           - أي ملف بيبدأ بـ`_` أو في `_archive/` أو `patches/` هو أرشيف شغل قديم، مش جزء من البناء.
+
+          ## صفحات المصحف — مش جوه الملف ده
+          **صفحات المصحف (٦٠٤ صفحة) مستبعدة من الـzip بأمر المالك.** عشان تبني النسخة الكاملة:
+          1. نزّل `extra-assets-mushaf-pages-v2.zip` من release **`assets-v1`** في ريبو `hazzaalblushi95/tibyan-app`
+             (https://github.com/hazzaalblushi95/tibyan-app/releases/tag/assets-v1).
+          2. فكّه في **جذر** المجلد ده: `unzip extra-assets-mushaf-pages-v2.zip`
+             (بيفكّ نفسه في `assets/mushaf/pages/`).
+          3. اتأكد إن العدد ٦٠٤: `ls assets/mushaf/pages/*.webp | wc -l`
+          من غير الخطوتين دول البناء بيفشل على أصول المصحف.
           READMEEOF
           echo "README-OWNER.md written: $(wc -l < src/README-OWNER.md) lines"
 
@@ -124,7 +138,7 @@ jobs:
                   if p.endswith(('.py','.sh')) or '/.github-ci/' in p or p.startswith('tool/'): scripts.append(p)
           print('TOTAL_FILES', total)
           print('FONT_FILES', len(fonts))
-          print('MUSHAF_PAGES', len(pages))
+          print('MUSHAF_PAGES', len(pages), '(0 = excluded by owner)')
           print('SCRIPT_FILES', len(scripts))
           print('TOP_LEVEL', ' '.join('%s=%d' % (k,v) for k,v in sorted(bytop.items())))
           PY
