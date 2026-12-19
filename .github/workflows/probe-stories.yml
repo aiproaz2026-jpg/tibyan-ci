@@ -121,6 +121,25 @@ jobs:
           sleep 3
           adb exec-out screencap -p > shot-52-all-sections-scrolled.png
 
+          # probe11 وقف هنا: القايمة ٩ أقسام و«القصص» هو التاسع تحت آخر الشاشة.
+          # سكرول كمان، لقطة، وبعدها دوس على آخر صف.
+          adb shell input swipe 270 700 270 250 400 || true
+          sleep 3
+          adb exec-out screencap -p > shot-53-sections-bottom.png
+          adb shell input tap 270 560 || true
+          sleep 7
+          adb exec-out screencap -p > shot-54-stories.png
+          # جوّه القصص: دوس على أول كارت
+          adb shell input tap 270 430 || true
+          sleep 7
+          adb exec-out screencap -p > shot-55-story-open.png
+          # لو فتحت شاشة قصة: انزل لجوّه عشان الصور تبان كلها
+          for i in 1 2 3; do
+            adb shell input swipe 270 720 270 280 500 || true
+            sleep 2
+            adb exec-out screencap -p > "shot-5${i}-story-scroll.png"
+          done
+
           dump_ui
           cp ui.xml ui-final.xml 2>/dev/null || true
           echo "=== UI on the last screen ==="
