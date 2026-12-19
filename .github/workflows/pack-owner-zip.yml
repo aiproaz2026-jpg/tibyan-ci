@@ -248,7 +248,12 @@ jobs:
           ID=$(printf '%s' "$REL" | jq -r '.id // empty' 2>/dev/null || true)
           if [ -z "$ID" ]; then
             BODY=$(jq -nc --arg tag "$TAG" --arg name "نسخة الشجرة $NAME" --arg body "نسخة كاملة من شجرة تبيان عند الكوميت المذكور في اسم الملف. صفحات المصحف مستبعدة بأمر المالك، وموجودة في release assets-v1 كـ extra-assets-mushaf-pages-v2.zip." '{tag_name:$tag, name:$name, body:$body, draft:false}')
-            REL=$(curl -sS -X POST -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/releases" -d "$BODY")
+            CODE=$(curl -sS -o rel.json -w '%{http_code}' -X POST -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/releases" -d "$BODY")
+            REL=$(cat rel.json)
+            if [ "$CODE" = "403" ]; then
+              echo "::warning::التوكن مالوش صلاحية Releases: write على $PRIVATE_REPO — الـrelease بيترفع من برّه الـCI. الرن بيكمّل."
+              exit 0
+            fi
             ID=$(printf '%s' "$REL" | jq -r '.id // empty' 2>/dev/null || true)
           fi
           test -n "$ID" || { echo "::error::مش قادر أعمل release"; printf '%s\n' "$REL"; exit 1; }
@@ -278,7 +283,7 @@ jobs:
           print('GOFILE_FILE', data.get('fileName'), data.get('md5'))
           open('gofile-link.txt','w').write(data.get('downloadPage',''))
           PY
-          cat gofile-link.txt >> "$GITHUB_STEP_SUMMARY"
+          # اللينك مبيتكتبش في الـstep summary ولا في أي مكان تاني — بيتسلم من برّه الـCI بس
 
       - name: Check the link opens (when uploaded)
         if: ${{ inputs.public_host == 'gofile-approved' }}
