@@ -1,0 +1,218 @@
+name: Probe licenses screen (render before/after)
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        required: true
+        default: 'prayer-fix'
+permissions:
+  contents: read
+env:
+  PRIVATE_REPO: hazzaalblushi95/tibyan-app
+  GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+  SOURCE_REF: ${{ inputs.source_ref }}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - name: setup-assets (source tree + layers + fingerprints)
+        uses: ./.github/actions/setup-assets
+        with:
+          source_ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          dest: src
+      - name: Dependencies
+        timeout-minutes: 20
+        working-directory: src
+        run: flutter pub get
+      - name: Write the probe test
+        working-directory: src
+        run: |
+          cat > test/zz_probe_licenses_screen_test.dart <<'DARTEOF'
+          @Tags(<String>['render'])
+          library;
+
+          import 'dart:io';
+          import 'dart:typed_data';
+          import 'dart:ui' as ui;
+
+          import 'package:flutter/material.dart';
+          import 'package:flutter/rendering.dart';
+          import 'package:flutter/services.dart';
+          import 'package:flutter_test/flutter_test.dart';
+
+          import 'package:nibras/screens/qiraat_licenses_screen.dart';
+          import 'package:nibras/theme.dart';
+
+          import 'support/repo_root.dart';
+
+          Future<void> _loadFont(String family, List<String> paths) async {
+            final FontLoader loader = FontLoader(family);
+            int n = 0;
+            for (final String p in paths) {
+              final File f = File(p);
+              if (!f.existsSync()) {
+                print('FONT_MISSING $p');
+                continue;
+              }
+              loader.addFont(
+                  Future<ByteData>.value(ByteData.view(f.readAsBytesSync().buffer)));
+              n++;
+            }
+            if (n == 0) {
+              print('FONT_NONE $family');
+              return;
+            }
+            await loader.load();
+            print('FONT_OK $family $n');
+          }
+
+          Future<void> _shoot(
+              WidgetTester tester, GlobalKey key, String name, double ratio) async {
+            await tester.runAsync(() async {
+              final RenderRepaintBoundary b =
+                  key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+              final ui.Image img = await b.toImage(pixelRatio: ratio);
+              final ByteData? bd = await img.toByteData(format: ui.ImageByteFormat.png);
+              final File out = File('${proofDir}/$name');
+              out.writeAsBytesSync(bd!.buffer.asUint8List());
+              print('LICSHOT $name ${img.width}x${img.height} ${out.lengthSync()} bytes');
+              img.dispose();
+            });
+          }
+
+          Future<void> _settle(WidgetTester tester) async {
+            for (int i = 0; i < 60; i++) {
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+            try {
+              await tester.pumpAndSettle(const Duration(milliseconds: 100));
+            } catch (e) {
+              print('SETTLE_TIMEOUT $e');
+            }
+          }
+
+          void main() {
+            TestWidgetsFlutterBinding.ensureInitialized();
+
+            testWidgets('licenses screen: fonts section before/after',
+                (WidgetTester tester) async {
+              await _loadFont('Cairo', <String>[
+                'assets/fonts/Cairo-400.ttf',
+                'assets/fonts/Cairo-500.ttf',
+                'assets/fonts/Cairo-600.ttf',
+                'assets/fonts/Cairo-700.ttf',
+                'assets/fonts/Cairo-800.ttf',
+              ]);
+              await _loadFont('Amiri', <String>['assets/fonts/Amiri-Regular.ttf']);
+
+              tester.view.devicePixelRatio = 1.0;
+              tester.view.physicalSize = const Size(1080, 2400);
+              addTearDown(tester.view.reset);
+
+              final GlobalKey boundary = GlobalKey();
+              await tester.pumpWidget(RepaintBoundary(
+                key: boundary,
+                child: MaterialApp(
+                  theme: NibrasTheme.light(),
+                  home: const QiraatLicensesScreen(),
+                ),
+              ));
+              await _settle(tester);
+
+              final List<String> keys = <String>[];
+              for (final Element e in find
+                  .byWidgetPredicate((Widget w) {
+                    final Key? k = w.key;
+                    return k is ValueKey<String> && k.value.startsWith('font_license_');
+                  })
+                  .evaluate()) {
+                keys.add((e.widget.key! as ValueKey<String>).value);
+              }
+              keys.sort();
+              print('LICCARDS n=${keys.length} :: ${keys.join(",")}');
+
+              final List<String> titles = <String>[];
+              for (final Element e in find.byType(Text).evaluate()) {
+                final String? d = (e.widget as Text).data;
+                if (d == null) continue;
+                if (d.contains('SIL') ||
+                    d.contains('KFGQPC') ||
+                    d.contains('Amiri') ||
+                    d.contains('Cairo') ||
+                    d.contains('Almarai') ||
+                    d.contains('Messiri') ||
+                    d.contains('Scheherazade') ||
+                    d.contains('Droid')) {
+                  titles.add(d);
+                }
+              }
+              print('LICTITLES n=${titles.length}');
+              for (final String t in titles) {
+                print('LICTITLE $t');
+              }
+
+              try {
+                await tester.scrollUntilVisible(find.text('الخطوط'), 400,
+                    scrollable: find.byType(Scrollable).first, maxScrolls: 400);
+                await _settle(tester);
+                await _shoot(tester, boundary, 'licenses_fonts_1.png', 1.0);
+                for (int i = 2; i <= 4; i++) {
+                  await tester.drag(
+                      find.byType(Scrollable).first, const Offset(0, -1900));
+                  await _settle(tester);
+                  await _shoot(tester, boundary, 'licenses_fonts_$i.png', 1.0);
+                }
+              } catch (e) {
+                print('FONTS_SECTION_FAILED $e');
+              }
+
+              tester.view.physicalSize = const Size(1080, 30000);
+              await _settle(tester);
+              await _shoot(tester, boundary, 'licenses_overview.png', 0.2);
+            });
+          }
+          DARTEOF
+          echo "wrote $(wc -l < test/zz_probe_licenses_screen_test.dart) lines"
+      - name: Run the probe
+        timeout-minutes: 30
+        working-directory: src
+        run: |
+          set -o pipefail
+          flutter test test/zz_probe_licenses_screen_test.dart -r expanded 2>&1 | tee probe.log
+      - name: Shots must exist and not be empty
+        if: always()
+        working-directory: src
+        run: |
+          set -euo pipefail
+          ls -l build/proof/ 2>/dev/null || true
+          n=0
+          for f in build/proof/licenses_*.png; do
+            [ -e "$f" ] || continue
+            sz=$(stat -c%s "$f")
+            echo "SHOT $f $sz bytes"
+            test "$sz" -gt 20000 || { echo "::error::$f too small ($sz)"; exit 1; }
+            n=$((n+1))
+          done
+          echo "shots: $n"
+          test "$n" -ge 2 || { echo "::error::expected at least 2 shots, got $n"; exit 1; }
+      - name: Upload the shots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: licenses-shots
+          path: |
+            src/build/proof/licenses_*.png
+            src/probe.log
+          if-no-files-found: error
