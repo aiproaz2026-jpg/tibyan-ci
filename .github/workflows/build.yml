@@ -278,6 +278,16 @@ jobs:
           test -f tool/check_asset_registration.py || { echo "::error::tool/check_asset_registration.py مش موجود في الشجرة"; exit 1; }
           python3 tool/check_asset_registration.py
 
+      # #241: الصور كانت جوّه الـAPK والشاشة مش بتعرضها، وعدّى لأن مفيش تست
+      # بيسأل «الصور ظهرت؟». الحارس ده بيمنع أي شاشة صور جديدة من غير تست بيعدّها.
+      - name: Guard - every image screen has an image-count test
+        timeout-minutes: 5
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -f tool/check_image_screens_tested.py || { echo "::error::tool/check_image_screens_tested.py مش موجود في الشجرة"; exit 1; }
+          python3 tool/check_image_screens_tested.py
+
       # الفهرس بيتبنى من الأصول اللي في الطبقة نفسها، فمستحيل يتباعد عن الحزمة.
       # (زيب الكود مابيبعتش ths.index.gz، فالبناء هو اللي بيعمله.)
       - name: Build the search index from the shipped assets
