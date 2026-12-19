@@ -105,25 +105,21 @@ jobs:
             adb exec-out screencap -p > "shot-1${i}-scroll.png"
           done
 
-          # FlutterActivity بيقرا الـinitial route من إكسترا اسمه `route`،
-          # والتطبيق عنده مسارات جاهزة في lib/stories/routes.dart — فبندخل
-          # على الشاشات بالمسار مش بضربات على الشاشة.
-          open_route() {
-            local route="$1" out="$2"
-            adb shell am force-stop "$PKG" || true
+          # التطبيق مابيقراش الـinitial route (شاشة الترحيب ظهرت)، فالتنقّل
+          # بالإحداثيات. بننزل لآخر الرئيسية وبنجرّب ٥ مواضع رأسية، وكل واحد
+          # بلقطة، عشان نحدد مكان كارت «ركن الأطفال» بالظبط من غير تخمين.
+          for i in 1 2 3 4 5; do
+            adb shell input swipe 270 700 270 250 400 || true
             sleep 2
-            adb shell am start -W -n "$PKG/$ACT" --es route "$route" > /dev/null 2>&1 || true
-            sleep 10
-            adb exec-out screencap -p > "$out"
-            echo "opened route $route -> $out"
-          }
-          open_route /stories/home shot-30-stories-home.png
-          open_route /stories/tabiun shot-31-tabiun.png
-          open_route /stories/story/nuh shot-32-story-nuh.png
-          adb shell input swipe 270 700 270 300 600 || true
-          sleep 3
-          adb exec-out screencap -p > shot-33-story-nuh-scrolled.png
-          open_route /stories/quran shot-34-quran-section.png
+          done
+          adb exec-out screencap -p > shot-40-bottom.png
+          for y in 300 400 500 600 700; do
+            adb shell input tap 270 $y || true
+            sleep 5
+            adb exec-out screencap -p > "shot-4${y}-tap.png"
+            adb shell input keyevent 4 || true
+            sleep 3
+          done
 
           dump_ui
           cp ui.xml ui-final.xml 2>/dev/null || true
