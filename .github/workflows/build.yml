@@ -268,6 +268,16 @@ jobs:
           python3 -c "import json,os,sys; d=json.load(open('assets/stories-kids/kids_stories.json',encoding='utf-8')); miss=[(s['id'],p) for s in d for p in (s.get('images') or []) if p and not os.path.exists(p)]; print('::error::story images referenced but not shipped: %s' % (miss[:5],)) if miss else print('every story image path resolves'); sys.exit(1 if miss else 0)"
           echo "kids-stories layer verified"
 
+      # حارس: أي مسار أصل مكتوب حرفيًا في الكود ومش مسجّل في pubspec مش هيوصل
+      # للـAPK، والشاشة تفضل فاضية من غير أي خطأ ظاهر (حصلت في daily_content.json).
+      - name: Guard - every literal asset path is registered in pubspec
+        timeout-minutes: 5
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -f tool/check_asset_registration.py || { echo "::error::tool/check_asset_registration.py مش موجود في الشجرة"; exit 1; }
+          python3 tool/check_asset_registration.py
+
       # الفهرس بيتبنى من الأصول اللي في الطبقة نفسها، فمستحيل يتباعد عن الحزمة.
       # (زيب الكود مابيبعتش ths.index.gz، فالبناء هو اللي بيعمله.)
       - name: Build the search index from the shipped assets
