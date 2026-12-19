@@ -61,7 +61,7 @@ jobs:
           - `android/` — إعدادات أندرويد والبناء.
           - `packages/` — الحزم الداخلية اللي التطبيق بيعتمد عليها.
           - `test/` · `integration_test/` · `test_driver/` — الاختبارات.
-          - `assets/` — **كل الأصول مفكوكة**: ٦٠٤ صفحة مصحف، الخطوط، الصور، الأصوات، بيانات الحديث والتفسير.
+          - `assets/` — **كل الأصول مفكوكة**: الخطوط، الصور، البيانات، التفاسير، أسماء السور، القصص، الرخص. (صفحات المصحف مش جوه الملف ده — التفاصيل تحت.)
           - `assets_override/` — ملفات بتتفضّل على الطبقات وقت البناء.
           - `tool/` · `tools/` — سكربتات الفحص والبناء والتوليد.
           - `docs/` — قواعد القبول وسجل الرخص.
@@ -69,14 +69,22 @@ jobs:
           - `pubspec.yaml` · `pubspec.lock` · `analysis_options.yaml`.
 
           ## إزاي يتبني
-          1. نزّل Flutter **3.50.3** (stable) وJDK 17.
+          1. نزّل Flutter **3.50.2** (stable) وJDK 17.
           2. من جذر المجلد: `flutter pub get`
-          3. `flutter build apk --release --target-platform android-arm64`
+          3. ولّد مفتاح تجريبي واكتب `android/key.properties` — الـkeystore مش جوه الملف ده بقصد، ومن غير الخطوة دي البناء بيفشل:
+             ```
+             keytool -genkeypair -v -keystore android/app/release.jks -storetype JKS \
+               -keyalg RSA -keysize 2048 -validity 3650 -alias nibras-local \
+               -storepass tibyan-local -keypass tibyan-local \
+               -dname "CN=Local, OU=Local, O=Local, L=Local, S=Local, C=EG"
+             printf 'storePassword=tibyan-local\nkeyPassword=tibyan-local\nkeyAlias=nibras-local\nstoreFile=app/release.jks\n' > android/key.properties
+             ```
+          4. `flutter build apk --release --target-platform android-arm64`
 
           الـAPK بيطلع في `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`.
 
           ## ملاحظات
-          - التوقيع (الـkeystore) **مش موجود هنا** بقصد. البناء بيطلع APK غير موقّع للتجربة.
+          - التوقيع (الـkeystore الحقيقي) **مش موجود هنا** بقصد. بالمفتاح التجريبي اللي فوق البناء بيطلع APK يتركّب للتجربة، ومينفعش للرفع على المتجر.
           - الأصول في الشجرة الأصلية بتتبني من طبقات في release خاص؛ هنا **مفكوكة** فمفيش داعي لأي تنزيل.
           - أي ملف بيبدأ بـ`_` أو في `_archive/` أو `patches/` هو أرشيف شغل قديم، مش جزء من البناء.
 
@@ -87,7 +95,7 @@ jobs:
           2. فكّه في **جذر** المجلد ده: `unzip extra-assets-mushaf-pages-v2.zip`
              (بيفكّ نفسه في `assets/mushaf/pages/`).
           3. اتأكد إن العدد ٦٠٤: `ls assets/mushaf/pages/*.webp | wc -l`
-          من غير الخطوتين دول البناء بيفشل على أصول المصحف.
+          من غير الخطوات دي البناء بيفشل على أصول المصحف.
           READMEEOF
           echo "README-OWNER.md written: $(wc -l < src/README-OWNER.md) lines"
 
