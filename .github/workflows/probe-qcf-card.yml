@@ -106,8 +106,7 @@ jobs:
           void main() {
             TestWidgetsFlutterBinding.ensureInitialized();
 
-            testWidgets('QCF_BSML block inside the licenses screen',
-                (WidgetTester tester) async {
+            testWidgets('KFGQPC / QCF_BSML licence card', (WidgetTester tester) async {
               await _loadFont('Cairo', <String>[
                 'assets/fonts/Cairo-400.ttf',
                 'assets/fonts/Cairo-500.ttf',
@@ -130,27 +129,34 @@ jobs:
               ));
               await _settle(tester);
 
-              final Finder target = find.byWidgetPredicate((Widget w) =>
+              // هل بلوك QCF_BSML لسه موجود في أي نص معروض؟
+              final Finder qcf = find.byWidgetPredicate((Widget w) =>
                   w is SelectableText && (w.data ?? '').contains('QCF_BSML'));
-              print('QCF_TARGETS ${target.evaluate().length}');
+              print('QCF_TARGETS ${qcf.evaluate().length}');
 
-              // النص المعروض على الشاشة زي ما هو، قبل أي لقطة.
-              for (final Element e in target.evaluate()) {
+              // بطاقة KFGQPC نفسها — موجودة قبل وبعد.
+              final Finder card = find.byWidgetPredicate((Widget w) =>
+                  w is SelectableText &&
+                  (w.data ?? '').contains('KFGQPC Uthmanic Script fonts (Hafs'));
+              print('CARD_TARGETS ${card.evaluate().length}');
+
+              for (final Element e in card.evaluate()) {
                 final SelectableText st = e.widget as SelectableText;
-                final String d = st.data ?? '';
-                final int i = d.indexOf('QCF_BSML');
-                print('QCF_TEXT_START');
-                print(i >= 0 ? d.substring(i) : d);
-                print('QCF_TEXT_END');
+                print('CARD_TEXT_START');
+                print(st.data ?? '');
+                print('CARD_TEXT_END');
               }
 
-              await tester.scrollUntilVisible(target, 300,
+              await tester.scrollUntilVisible(card, 300,
                   scrollable: find.byType(Scrollable).first, maxScrolls: 600);
               await _settle(tester);
               await _shoot(tester, boundary, 'licenses_qcf_1.png', 1.0);
-              await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
-              await _settle(tester);
-              await _shoot(tester, boundary, 'licenses_qcf_2.png', 1.0);
+              for (int i = 2; i <= 3; i++) {
+                await tester.drag(
+                    find.byType(Scrollable).first, const Offset(0, -1700));
+                await _settle(tester);
+                await _shoot(tester, boundary, 'licenses_qcf_$i.png', 1.0);
+              }
             });
           }
           DARTEOF
