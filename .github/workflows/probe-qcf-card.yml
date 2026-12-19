@@ -1,0 +1,187 @@
+name: Probe QCF_BSML card (render before/after)
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        required: true
+        default: 'prayer-fix'
+permissions:
+  contents: read
+env:
+  PRIVATE_REPO: hazzaalblushi95/tibyan-app
+  GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+  SOURCE_REF: ${{ inputs.source_ref }}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - name: setup-assets (source tree + layers + fingerprints)
+        uses: ./.github/actions/setup-assets
+        with:
+          source_ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          dest: src
+      - name: Dependencies
+        timeout-minutes: 20
+        working-directory: src
+        run: flutter pub get
+      - name: Write the probe test
+        working-directory: src
+        run: |
+          cat > test/zz_probe_qcf_card_test.dart <<'DARTEOF'
+          @Tags(<String>['render'])
+          library;
+
+          import 'dart:io';
+          import 'dart:typed_data';
+          import 'dart:ui' as ui;
+
+          import 'package:flutter/material.dart';
+          import 'package:flutter/rendering.dart';
+          import 'package:flutter/services.dart';
+          import 'package:flutter_test/flutter_test.dart';
+
+          import 'package:nibras/screens/qiraat_licenses_screen.dart';
+          import 'package:nibras/theme.dart';
+
+          import 'support/repo_root.dart';
+
+          Future<void> _loadFont(String family, List<String> paths) async {
+            final FontLoader loader = FontLoader(family);
+            int n = 0;
+            for (final String p in paths) {
+              final File f = File(p);
+              if (!f.existsSync()) {
+                print('FONT_MISSING $p');
+                continue;
+              }
+              loader.addFont(
+                  Future<ByteData>.value(ByteData.view(f.readAsBytesSync().buffer)));
+              n++;
+            }
+            if (n == 0) {
+              print('FONT_NONE $family');
+              return;
+            }
+            await loader.load();
+            print('FONT_OK $family $n');
+          }
+
+          Future<void> _shoot(
+              WidgetTester tester, GlobalKey key, String name, double ratio) async {
+            await tester.runAsync(() async {
+              final RenderRepaintBoundary b =
+                  key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+              final ui.Image img = await b.toImage(pixelRatio: ratio);
+              final ByteData? bd = await img.toByteData(format: ui.ImageByteFormat.png);
+              final File out = File('${proofDir}/$name');
+              out.writeAsBytesSync(bd!.buffer.asUint8List());
+              print('QCFSHOT $name ${img.width}x${img.height} ${out.lengthSync()} bytes');
+              img.dispose();
+            });
+          }
+
+          Future<void> _settle(WidgetTester tester) async {
+            for (int i = 0; i < 60; i++) {
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+            try {
+              await tester.pumpAndSettle(const Duration(milliseconds: 100));
+            } catch (e) {
+              print('SETTLE_TIMEOUT $e');
+            }
+          }
+
+          void main() {
+            TestWidgetsFlutterBinding.ensureInitialized();
+
+            testWidgets('QCF_BSML block inside the licenses screen',
+                (WidgetTester tester) async {
+              await _loadFont('Cairo', <String>[
+                'assets/fonts/Cairo-400.ttf',
+                'assets/fonts/Cairo-500.ttf',
+                'assets/fonts/Cairo-600.ttf',
+                'assets/fonts/Cairo-700.ttf',
+                'assets/fonts/Cairo-800.ttf',
+              ]);
+
+              tester.view.devicePixelRatio = 1.0;
+              tester.view.physicalSize = const Size(1080, 2400);
+              addTearDown(tester.view.reset);
+
+              final GlobalKey boundary = GlobalKey();
+              await tester.pumpWidget(RepaintBoundary(
+                key: boundary,
+                child: MaterialApp(
+                  theme: NibrasTheme.light(),
+                  home: const QiraatLicensesScreen(),
+                ),
+              ));
+              await _settle(tester);
+
+              final Finder target = find.byWidgetPredicate((Widget w) =>
+                  w is SelectableText && (w.data ?? '').contains('QCF_BSML'));
+              print('QCF_TARGETS ${target.evaluate().length}');
+
+              // النص المعروض على الشاشة زي ما هو، قبل أي لقطة.
+              for (final Element e in target.evaluate()) {
+                final SelectableText st = e.widget as SelectableText;
+                final String d = st.data ?? '';
+                final int i = d.indexOf('QCF_BSML');
+                print('QCF_TEXT_START');
+                print(i >= 0 ? d.substring(i) : d);
+                print('QCF_TEXT_END');
+              }
+
+              await tester.scrollUntilVisible(target, 300,
+                  scrollable: find.byType(Scrollable).first, maxScrolls: 600);
+              await _settle(tester);
+              await _shoot(tester, boundary, 'licenses_qcf_1.png', 1.0);
+              await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
+              await _settle(tester);
+              await _shoot(tester, boundary, 'licenses_qcf_2.png', 1.0);
+            });
+          }
+          DARTEOF
+          echo "wrote $(wc -l < test/zz_probe_qcf_card_test.dart) lines"
+      - name: Run the probe
+        timeout-minutes: 30
+        working-directory: src
+        run: |
+          set -o pipefail
+          flutter test test/zz_probe_qcf_card_test.dart -r expanded 2>&1 | tee probe.log
+      - name: Shots must exist and not be empty
+        if: always()
+        working-directory: src
+        run: |
+          set -euo pipefail
+          n=0
+          for f in build/proof/licenses_qcf_*.png; do
+            [ -e "$f" ] || continue
+            sz=$(stat -c%s "$f")
+            echo "SHOT $f $sz bytes"
+            test "$sz" -gt 20000 || { echo "::error::$f too small ($sz)"; exit 1; }
+            n=$((n+1))
+          done
+          echo "shots: $n"
+          test "$n" -ge 1 || { echo "::error::no shot"; exit 1; }
+      - name: Upload the shots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qcf-shots
+          path: |
+            src/build/proof/licenses_qcf_*.png
+            src/probe.log
+          if-no-files-found: error
