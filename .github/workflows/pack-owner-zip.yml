@@ -187,11 +187,13 @@ jobs:
           if [ -n "$MISSING" ] || [ -n "$EXTRA" ]; then echo "::error::الجرد في الاتجاهين مش متساوي"; exit 1; fi
           echo "BIDIRECTIONAL INVENTORY: EQUAL"
           echo "=== counts from inside the zip ==="
-          unzip -Z1 "../out/$NAME.zip" | grep -icE '\.(ttf|otf)$' | xargs echo "font files in zip:"
-          unzip -Z1 "../out/$NAME.zip" | grep -E '^assets/mushaf/pages/' | grep -icE '\.(png|webp|jpg)$' | xargs echo "mushaf pages in zip:"
-          unzip -Z1 "../out/$NAME.zip" | grep -cE '^tool/|\.py$|\.sh$|^\.github-ci/' | xargs echo "scripts in zip:"
-          unzip -Z1 "../out/$NAME.zip" | grep -c '^lib/' | xargs echo "lib files:"
-          unzip -Z1 "../out/$NAME.zip" | grep -c '^packages/' | xargs echo "packages files:"
+          LIST=../zip-list.txt
+          echo "font files in zip: $(grep -icE '\.(ttf|otf)$' "$LIST" || true)"
+          echo "mushaf pages in zip: $(grep -E '^assets/mushaf/pages/' "$LIST" | grep -icE '\.(png|webp|jpg)$' || true)"
+          echo "scripts in zip: $(grep -cE '^tool/|\.py$|\.sh$|^\.github-ci/' "$LIST" || true)"
+          echo "lib files: $(grep -c '^lib/' "$LIST" || true)"
+          echo "packages files: $(grep -c '^packages/' "$LIST" || true)"
+          echo "assets files: $(grep -c '^assets/' "$LIST" || true)"
 
       - name: Secret scan INSIDE the zip
         run: |
