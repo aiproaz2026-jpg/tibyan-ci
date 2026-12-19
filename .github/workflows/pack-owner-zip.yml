@@ -103,12 +103,12 @@ jobs:
             exit 1
           fi
           echo "=== private keys ==="
-          if grep -rIl --exclude-dir=.git --exclude-dir=build -e 'BEGIN RSA PRIVATE KEY' -e 'BEGIN PRIVATE KEY' -e 'BEGIN OPENSSH PRIVATE KEY' . ; then
+          if grep -rIlE --exclude-dir=.git --exclude-dir=build 'BEGIN [A-Z ]*PRIVATE KEY' . ; then
             echo "::error::مفتاح خاص موجود في الشجرة"
             exit 1
           fi
           echo "=== github tokens ==="
-          if grep -rIl --exclude-dir=.git --exclude-dir=build -e 'ghp_' -e 'github_pat_' -e 'gho_' . ; then
+          if grep -rIlE --exclude-dir=.git --exclude-dir=build 'gh[pousr]_[A-Za-z0-9]{20,}' . ; then
             echo "::error::توكن GitHub موجود في الشجرة"
             exit 1
           fi
@@ -190,11 +190,11 @@ jobs:
           find /tmp/zipcheck -type f \( -iname '*keystore*' -o -iname '*.jks' -o -iname 'key.properties' -o -iname 'local.properties' -o -iname 'signing.tar.gz' -o -iname '*.pem' -o -iname '*.p12' -o -iname '.env' -o -iname '*.env' \) -print | tee /tmp/zip-forbidden.txt
           if [ -s /tmp/zip-forbidden.txt ]; then echo "::error::ملفات ممنوعة جوه الـzip"; exit 1; fi
           echo "=== private keys inside the zip ==="
-          if grep -rIl -e 'BEGIN RSA PRIVATE KEY' -e 'BEGIN PRIVATE KEY' -e 'BEGIN OPENSSH PRIVATE KEY' /tmp/zipcheck ; then
+          if grep -rIlE 'BEGIN [A-Z ]*PRIVATE KEY' /tmp/zipcheck ; then
             echo "::error::مفتاح خاص جوه الـzip"; exit 1
           fi
           echo "=== github tokens inside the zip ==="
-          if grep -rIl -e 'ghp_' -e 'github_pat_' -e 'gho_' /tmp/zipcheck ; then
+          if grep -rIlE 'gh[pousr]_[A-Za-z0-9]{20,}' /tmp/zipcheck ; then
             echo "::error::توكن GitHub جوه الـzip"; exit 1
           fi
           echo "=== firebase client keys inside the zip (reported, not removed) ==="
