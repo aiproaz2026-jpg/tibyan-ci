@@ -21,6 +21,8 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: nibras-release
