@@ -97,6 +97,14 @@ jobs:
           sleep 4
           adb exec-out screencap -p > shot-02-after-guest.png
 
+          # التطبيق Flutter ومش بيطلّع نص لـuiautomator، فالتنقّل من هنا بالإحداثيات.
+          # الأول ننزل لتحت في الرئيسية ونصوّر عشان نشوف مكان كارت القصص.
+          for i in 1 2 3; do
+            adb shell input swipe 270 700 270 250 500 || true
+            sleep 2
+            adb exec-out screencap -p > "shot-1${i}-scroll.png"
+          done
+
           if ! tap_text 'القصص' shot-03-stories.png; then
             tap_text 'المزيد' shot-03a-more.png || true
             tap_text 'القصص' shot-03-stories.png || true
