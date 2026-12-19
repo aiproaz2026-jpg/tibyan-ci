@@ -105,21 +105,21 @@ jobs:
             adb exec-out screencap -p > "shot-1${i}-scroll.png"
           done
 
-          # التطبيق مابيقراش الـinitial route (شاشة الترحيب ظهرت)، فالتنقّل
-          # بالإحداثيات. بننزل لآخر الرئيسية وبنجرّب ٥ مواضع رأسية، وكل واحد
-          # بلقطة، عشان نحدد مكان كارت «ركن الأطفال» بالظبط من غير تخمين.
+          # التطبيق مابيقراش الـinitial route، فالتنقّل بالإحداثيات من لقطات
+          # حقيقية: آخر الرئيسية ← «المزيد» (y=500) ← «أقسام التطبيق» (y=666).
           for i in 1 2 3 4 5; do
             adb shell input swipe 270 700 270 250 400 || true
             sleep 2
           done
-          adb exec-out screencap -p > shot-40-bottom.png
-          for y in 300 400 500 600 700; do
-            adb shell input tap 270 $y || true
-            sleep 5
-            adb exec-out screencap -p > "shot-4${y}-tap.png"
-            adb shell input keyevent 4 || true
-            sleep 3
-          done
+          adb shell input tap 270 500 || true
+          sleep 6
+          adb exec-out screencap -p > shot-50-more.png
+          adb shell input tap 270 666 || true
+          sleep 6
+          adb exec-out screencap -p > shot-51-all-sections.png
+          adb shell input swipe 270 700 270 250 400 || true
+          sleep 3
+          adb exec-out screencap -p > shot-52-all-sections-scrolled.png
 
           dump_ui
           cp ui.xml ui-final.xml 2>/dev/null || true
