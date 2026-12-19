@@ -131,6 +131,32 @@ jobs:
               ));
               await _settle(tester);
 
+              // نهاية القائمة: طول الصفحة قبل/بعد
+              final ScrollableState scrollable =
+                  tester.state<ScrollableState>(find.byType(Scrollable).first);
+              print('LICEXTENT max=${scrollable.position.maxScrollExtent.toStringAsFixed(0)} '
+                  'viewport=${scrollable.position.viewportDimension.toStringAsFixed(0)}');
+
+              // قسم الخطوط: من العنوان لتحت، ٧ لقطات
+              try {
+                await tester.scrollUntilVisible(find.text('الخطوط'), 400,
+                    scrollable: find.byType(Scrollable).first, maxScrolls: 400);
+                await _settle(tester);
+                await _shoot(tester, boundary, 'licenses_fonts_1.png', 1.0);
+                for (int i = 2; i <= 7; i++) {
+                  await tester.drag(
+                      find.byType(Scrollable).first, const Offset(0, -1900));
+                  await _settle(tester);
+                  await _shoot(tester, boundary, 'licenses_fonts_$i.png', 1.0);
+                }
+              } catch (e) {
+                print('FONTS_SECTION_FAILED $e');
+              }
+
+              // **الجرد بعد ما كل حاجة اتبنت** — القائمة كسولة، فالجرد في الأول كان
+              // بيشوف البطاقات اللي في الشاشة بس (اتنين) ومش الباقي.
+              tester.view.physicalSize = const Size(1080, 30000);
+              await _settle(tester);
               final List<String> keys = <String>[];
               for (final Element e in find
                   .byWidgetPredicate((Widget w) {
@@ -163,23 +189,7 @@ jobs:
                 print('LICTITLE $t');
               }
 
-              try {
-                await tester.scrollUntilVisible(find.text('الخطوط'), 400,
-                    scrollable: find.byType(Scrollable).first, maxScrolls: 400);
-                await _settle(tester);
-                await _shoot(tester, boundary, 'licenses_fonts_1.png', 1.0);
-                for (int i = 2; i <= 4; i++) {
-                  await tester.drag(
-                      find.byType(Scrollable).first, const Offset(0, -1900));
-                  await _settle(tester);
-                  await _shoot(tester, boundary, 'licenses_fonts_$i.png', 1.0);
-                }
-              } catch (e) {
-                print('FONTS_SECTION_FAILED $e');
-              }
-
-              tester.view.physicalSize = const Size(1080, 30000);
-              await _settle(tester);
+              // نصوص الرخصة اللي اتحمّلت فعلًا (مفتاح = طول النص)
               await _shoot(tester, boundary, 'licenses_overview.png', 0.2);
             });
           }
