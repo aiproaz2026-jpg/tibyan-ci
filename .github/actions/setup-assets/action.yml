@@ -46,6 +46,10 @@ inputs:
     description: 'الطبقات اللي expected_diff بيتفرض عليها'
     required: false
     default: '3'
+  allow_layer_newer:
+    description: 'مسارات مصرَّح لها إن طبقتها أحدث من الريبو ومحتواها مختلف (مراجَعة بالاسم)'
+    required: false
+    default: 'assets/hadith/README.md'
 
 outputs:
   source_sha:
@@ -104,6 +108,7 @@ runs:
         IN_HADITH_GATE: ${{ inputs.hadith_gate }}
         IN_EXPECTED_DIFF: ${{ inputs.expected_diff }}
         IN_STRICT: ${{ inputs.strict }}
+        IN_ALLOW_NEWER: ${{ inputs.allow_layer_newer }}
       run: |
         set -euo pipefail
         test -n "${GH_TOKEN:-}" || { echo "::error::token is empty — PRIVATE_REPO_TOKEN مش متظبّط"; exit 1; }
