@@ -121,6 +121,94 @@ jobs:
           sleep 3
           adb exec-out screencap -p > shot-52-all-sections-scrolled.png
 
+          # **المسار الحقيقي من الكود** (lib/screens/home_screen.dart:878):
+          # الرئيسية ← بانر «ركن الأطفال» تحت الشبكة ← شاشة الركن (٢٦ قصة)
+          # ← القصة (٦ صور). «القصص» مش في «أقسام التطبيق» خالص — القايمة
+          # هناك ٩ أقسام وبس. مفيش semantics، فمكان البانر بيتقرا من اللقطة
+          # بلونه (.github/scripts/find_banner.py).
+          python3 -m pip install --quiet pillow
+          TAPPED=0
+          for i in 1 2 3 4 5 6; do
+            adb exec-out screencap -p > "shot-7${i}-home.png"
+            if XY=$(python3 .github/scripts/find_banner.py "shot-7${i}-home.png"); then
+              echo "BANNER FOUND at: $XY (scroll step $i)"
+              set -- $XY
+              adb shell input tap "$1" "$2" || true
+              TAPPED=1
+              break
+            fi
+            adb shell input swipe 270 700 270 350 500 || true
+            sleep 2
+          done
+          echo "TAPPED=$TAPPED"
+          sleep 7
+          adb exec-out screencap -p > shot-74-kids-screen.png
+          # جوّه الركن: أول كارت في الشبكة
+          adb shell input tap 135 300 || true
+          sleep 7
+          adb exec-out screencap -p > shot-75-story-open.png
+          for i in 1 2 3 4; do
+            adb shell input swipe 270 720 270 300 500 || true
+            sleep 2
+            adb exec-out screencap -p > "shot-8${i}-story-scroll.png"
+          done
+          dump_ui() {
+            adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+            adb shell cat /sdcard/ui.xml > ui.xml 2>/dev/null || true
+          }
+          tap_text() {
+            local label="$1" out="$2"
+            dump_ui
+            local xy
+            xy=$(python3 .github/scripts/uiauto.py find ui.xml "$label" || true)
+            if [ -z "$xy" ]; then
+              echo "NOT ON SCREEN: $label (ui.xml bytes: $(wc -c < ui.xml 2>/dev/null || echo 0))"
+              python3 .github/scripts/uiauto.py texts ui.xml || true
+              adb exec-out screencap -p > "$out"
+              return 1
+            fi
+            echo "tap '$label' at $xy"
+            adb shell input tap $xy
+            sleep 6
+            adb exec-out screencap -p > "$out"
+            return 0
+          }
+
+          # نافذة إذن الإشعارات بتحجب الشاشة أول ما التطبيق يفتح — لازم تتقفل الأول
+          for perm in 'Allow' "Don't allow" 'OK'; do
+            if tap_text "$perm" shot-00b-permission.png; then echo "dismissed permission dialog: $perm"; break; fi
+          done
+          sleep 3
+          adb exec-out screencap -p > shot-00c-after-permission.png
+
+          tap_text 'دخول كضيف' shot-01-guest.png || true
+          sleep 4
+          adb exec-out screencap -p > shot-02-after-guest.png
+
+          # التطبيق Flutter ومش بيطلّع نص لـuiautomator، فالتنقّل من هنا بالإحداثيات.
+          # الأول ننزل لتحت في الرئيسية ونصوّر عشان نشوف مكان كارت القصص.
+          for i in 1 2 3; do
+            adb shell input swipe 270 700 270 250 500 || true
+            sleep 2
+            adb exec-out screencap -p > "shot-1${i}-scroll.png"
+          done
+
+          # التطبيق مابيقراش الـinitial route، فالتنقّل بالإحداثيات من لقطات
+          # حقيقية: آخر الرئيسية ← «المزيد» (y=500) ← «أقسام التطبيق» (y=666).
+          for i in 1 2 3 4 5; do
+            adb shell input swipe 270 700 270 250 400 || true
+            sleep 2
+          done
+          adb shell input tap 270 500 || true
+          sleep 6
+          adb exec-out screencap -p > shot-50-more.png
+          adb shell input tap 270 666 || true
+          sleep 6
+          adb exec-out screencap -p > shot-51-all-sections.png
+          adb shell input swipe 270 700 270 250 400 || true
+          sleep 3
+          adb exec-out screencap -p > shot-52-all-sections-scrolled.png
+
           # probe11 وقف هنا: القايمة ٩ أقسام و«القصص» هو التاسع تحت آخر الشاشة.
           # سكرول كمان، لقطة، وبعدها دوس على آخر صف.
           adb shell input swipe 270 700 270 250 400 || true
