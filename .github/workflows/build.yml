@@ -542,6 +542,59 @@ jobs:
           test "$ok" = "1" || { echo "::error::the build failed on all 3 attempts"; exit 1; }
           ls -l build/app/outputs/flutter-apk/
 
+      # الملفات اللي الكود بيقراها لازم تكون جوّه الحزمة فعلًا. المسار المسجّل في
+      # pubspec مش كفاية — الفحص هنا من جوّه الـAPK نفسه.
+      - name: Assert the daily-content asset is inside the built APK
+        timeout-minutes: 10
+        working-directory: src
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          test -f "$APK" || { echo "::error::$APK مش موجود"; ls -l build/app/outputs/flutter-apk/ || true; exit 1; }
+          echo "APK: $(stat -c%s "$APK") bytes"
+          for want in assets/flutter_assets/assets/data/daily_content.json assets/flutter_assets/assets/stories/stories_final.json; do
+            if unzip -l "$APK" | grep -q "$want"; then
+              echo "IN APK: $(unzip -l "$APK" | grep "$want")"
+            else
+              echo "::error::$want مش جوّه الـAPK"; exit 1
+            fi
+          done
+          echo "--- stories rows inside the shipped pack:"
+          python3 -c "import json,subprocess,sys;apk=sys.argv[1];raw=subprocess.run(['unzip','-p',apk,'assets/flutter_assets/assets/stories/stories_final.json'],capture_output=True,text=True).stdout;d=json.loads(raw);st=d['stories'] if isinstance(d,dict) and 'stories' in d else d;secs={};[secs.__setitem__(k,secs.get(k,0)+1) for s_ in st for k in (s_.get('sections') or [])];print('ROWS %d'%len(st));print('TABIUN %d'%secs.get('tabiun',0));print('SECTION_KEYS %d'%len(secs))" "$APK"
+
+      # الملفات اللي الكود بيقراها لازم تكون جوّه الحزمة فعلًا. المسار المسجّل في
+      # pubspec مش كفاية — الفحص هنا من جوّه الـAPK نفسه.
+      - name: Assert the daily-content asset is inside the built APK
+        timeout-minutes: 10
+        working-directory: src
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          test -f "$APK" || { echo "::error::$APK مش موجود"; ls -l build/app/outputs/flutter-apk/ || true; exit 1; }
+          echo "APK: $(stat -c%s "$APK") bytes"
+          for want in assets/flutter_assets/assets/data/daily_content.json assets/flutter_assets/assets/stories/stories_final.json; do
+            if unzip -l "$APK" | grep -q "$want"; then
+              echo "IN APK: $(unzip -l "$APK" | grep "$want")"
+            else
+              echo "::error::$want مش جوّه الـAPK"; exit 1
+            fi
+          done
+          echo "--- stories rows inside the shipped pack:"
+          python3 - "$APK" <<'PYEOF'
+          import json, subprocess, sys
+          apk = sys.argv[1]
+          raw = subprocess.run(['unzip', '-p', apk, 'assets/flutter_assets/assets/stories/stories_final.json'], capture_output=True, text=True).stdout
+          d = json.loads(raw)
+          st = d['stories'] if isinstance(d, dict) and 'stories' in d else d
+          secs = {}
+          for s in st:
+              for k in (s.get('sections') or []):
+                  secs[k] = secs.get(k, 0) + 1
+          print('ROWS %d' % len(st))
+          print('TABIUN %d' % secs.get('tabiun', 0))
+          print('SECTION_KEYS %d' % len(secs))
+          PYEOF
+
       # بصمة الـAPK نفسه: المصدر الحقيقي اللي جوجل بيقارن بيه، محسوبة من الملف
       # اللي هيتسلّم مش من الشجرة.
       - name: Print the APK signing certificate (authoritative)
