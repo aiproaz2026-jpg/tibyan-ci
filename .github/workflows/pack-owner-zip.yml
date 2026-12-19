@@ -14,6 +14,10 @@ on:
         description: 'Asset layers to unpack. The owner asked to leave the mushaf pages out: layer1,layer2,layer4'
         required: false
         default: 'layer1,layer2,layer4'
+      keep_zip_artifact:
+        description: 'Set to "yes" ONLY for diagnosis. This repo is public, so a kept zip is downloadable by any signed-in GitHub account. Default: not kept.'
+        required: false
+        default: ''
 permissions:
   contents: read
 env:
@@ -190,13 +194,42 @@ jobs:
           echo "ZIP SECRET SCAN: CLEAN (no keystore, no private key, no github token)"
           rm -rf /tmp/zipcheck
 
-      - name: Upload the zip as a workflow artifact
+      # الريبو ده عام: أي zip كامل يترفع كـartifact يبقى متاح لأي حساب GitHub بيسجّل دخول.
+      # فالـzip مش بيترفع كـartifact افتراضيًا. التشخيص بس هو اللي بيترفع، ويتشال بعد يوم.
+      - name: Build the diagnostic bundle
+        run: |
+          set -euo pipefail
+          mkdir -p diag
+          cp src/README-OWNER.md diag/ 2>/dev/null || true
+          cp setup-assets-report.txt diag/ 2>/dev/null || true
+          ( cd src && find . -type f | sort ) > diag/tree-files.txt
+          {
+            for z in out/*.zip; do
+              echo "zip: $z"
+              echo "bytes: $(stat -c%s "$z")"
+              echo "entries: $(unzip -l "$z" | tail -1)"
+              echo "mushaf pages: $(unzip -l "$z" | grep -c 'assets/mushaf/pages/' || true)"
+              echo "ttf/otf: $(unzip -l "$z" | grep -icE '\.(ttf|otf)$' || true)"
+              unzip -t "$z" | tail -2
+            done
+          } > diag/zip-summary.txt 2>&1
+          ls -l diag
+
+      - name: Upload the diagnostic bundle (1 day)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pack-diagnostics
+          path: diag/
+          retention-days: 1
+
+      - name: Keep the full zip as an artifact (diagnosis only, off by default)
+        if: ${{ inputs.keep_zip_artifact == 'yes' }}
         uses: actions/upload-artifact@v4
         with:
           name: tibyan-source-zip
           path: out/*.zip
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
       - name: Upload to gofile (only when the owner has approved that host)
         if: ${{ inputs.public_host == 'gofile-approved' }}
