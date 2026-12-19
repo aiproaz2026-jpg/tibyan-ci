@@ -52,6 +52,10 @@ jobs:
           PKG=$(aapt dump badging app-release.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
           ACT=$(aapt dump badging app-release.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)
           echo "package=$PKG activity=$ACT"
+          # Flutter مايبنيش شجرة الوصول (semantics) غير لما خدمة الوصول تكون مفعّلة،
+          # ومن غيرها uiautomator مش شايف أي نص في التطبيق.
+          adb shell settings put secure accessibility_enabled 1 || true
+          adb shell settings put secure touch_exploration_enabled 1 || true
           adb shell am start -W -n "$PKG/$ACT" >/dev/null 2>&1 || true
           sleep 20
           adb shell wm dismiss-keyguard || true
@@ -68,7 +72,7 @@ jobs:
             local xy
             xy=$(python3 .github/scripts/uiauto.py find ui.xml "$label" || true)
             if [ -z "$xy" ]; then
-              echo "NOT ON SCREEN: $label"
+              echo "NOT ON SCREEN: $label (ui.xml bytes: $(wc -c < ui.xml 2>/dev/null || echo 0))"
               python3 .github/scripts/uiauto.py texts ui.xml || true
               adb exec-out screencap -p > "$out"
               return 1
