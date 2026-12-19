@@ -80,6 +80,13 @@ jobs:
             return 0
           }
 
+          # نافذة إذن الإشعارات بتحجب الشاشة أول ما التطبيق يفتح — لازم تتقفل الأول
+          for perm in 'Allow' 'Don\'t allow' 'OK'; do
+            if tap_text "$perm" shot-00b-permission.png; then echo "dismissed permission dialog: $perm"; break; fi
+          done
+          sleep 3
+          adb exec-out screencap -p > shot-00c-after-permission.png
+
           tap_text 'دخول كضيف' shot-01-guest.png || true
           sleep 4
           adb exec-out screencap -p > shot-02-after-guest.png
