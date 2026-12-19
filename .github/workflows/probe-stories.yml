@@ -97,29 +97,15 @@ jobs:
           sleep 4
           adb exec-out screencap -p > shot-02-after-guest.png
 
-          # التطبيق Flutter ومش بيطلّع نص لـuiautomator، فالتنقّل من هنا بالإحداثيات.
-          # الأول ننزل لتحت في الرئيسية ونصوّر عشان نشوف مكان كارت القصص.
-          for i in 1 2 3; do
-            adb shell input swipe 270 700 270 250 500 || true
-            sleep 2
-            adb exec-out screencap -p > "shot-1${i}-scroll.png"
-          done
-
-          # التطبيق مابيقراش الـinitial route، فالتنقّل بالإحداثيات من لقطات
-          # حقيقية: آخر الرئيسية ← «المزيد» (y=500) ← «أقسام التطبيق» (y=666).
+          # التطبيق Flutter ومش بيطلّع نص لـuiautomator، فالتنقّل بالإحداثيات.
+          # probe13 غلط: الكود كان لسه بيعمل التنقّل القديم (المزيد ← أقسام
+          # التطبيق) قبل ما يدوّر على البانر، فالبحث كان بيبدأ من شاشة تانية.
+          # هنا بنبدأ من الرئيسية في أولها: سحبات لتحت لحد ما نوصل للقمة.
           for i in 1 2 3 4 5; do
-            adb shell input swipe 270 700 270 250 400 || true
-            sleep 2
+            adb shell input swipe 270 250 270 800 300 || true
+            sleep 1
           done
-          adb shell input tap 270 500 || true
-          sleep 6
-          adb exec-out screencap -p > shot-50-more.png
-          adb shell input tap 270 666 || true
-          sleep 6
-          adb exec-out screencap -p > shot-51-all-sections.png
-          adb shell input swipe 270 700 270 250 400 || true
-          sleep 3
-          adb exec-out screencap -p > shot-52-all-sections-scrolled.png
+          adb exec-out screencap -p > shot-20-home-top.png
 
           # **المسار الحقيقي من الكود** (lib/screens/home_screen.dart:878):
           # الرئيسية ← بانر «ركن الأطفال» تحت الشبكة ← شاشة الركن (٢٦ قصة)
@@ -151,81 +137,6 @@ jobs:
             adb shell input swipe 270 720 270 300 500 || true
             sleep 2
             adb exec-out screencap -p > "shot-8${i}-story-scroll.png"
-          done
-          dump_ui() {
-            adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-            adb shell cat /sdcard/ui.xml > ui.xml 2>/dev/null || true
-          }
-          tap_text() {
-            local label="$1" out="$2"
-            dump_ui
-            local xy
-            xy=$(python3 .github/scripts/uiauto.py find ui.xml "$label" || true)
-            if [ -z "$xy" ]; then
-              echo "NOT ON SCREEN: $label (ui.xml bytes: $(wc -c < ui.xml 2>/dev/null || echo 0))"
-              python3 .github/scripts/uiauto.py texts ui.xml || true
-              adb exec-out screencap -p > "$out"
-              return 1
-            fi
-            echo "tap '$label' at $xy"
-            adb shell input tap $xy
-            sleep 6
-            adb exec-out screencap -p > "$out"
-            return 0
-          }
-
-          # نافذة إذن الإشعارات بتحجب الشاشة أول ما التطبيق يفتح — لازم تتقفل الأول
-          for perm in 'Allow' "Don't allow" 'OK'; do
-            if tap_text "$perm" shot-00b-permission.png; then echo "dismissed permission dialog: $perm"; break; fi
-          done
-          sleep 3
-          adb exec-out screencap -p > shot-00c-after-permission.png
-
-          tap_text 'دخول كضيف' shot-01-guest.png || true
-          sleep 4
-          adb exec-out screencap -p > shot-02-after-guest.png
-
-          # التطبيق Flutter ومش بيطلّع نص لـuiautomator، فالتنقّل من هنا بالإحداثيات.
-          # الأول ننزل لتحت في الرئيسية ونصوّر عشان نشوف مكان كارت القصص.
-          for i in 1 2 3; do
-            adb shell input swipe 270 700 270 250 500 || true
-            sleep 2
-            adb exec-out screencap -p > "shot-1${i}-scroll.png"
-          done
-
-          # التطبيق مابيقراش الـinitial route، فالتنقّل بالإحداثيات من لقطات
-          # حقيقية: آخر الرئيسية ← «المزيد» (y=500) ← «أقسام التطبيق» (y=666).
-          for i in 1 2 3 4 5; do
-            adb shell input swipe 270 700 270 250 400 || true
-            sleep 2
-          done
-          adb shell input tap 270 500 || true
-          sleep 6
-          adb exec-out screencap -p > shot-50-more.png
-          adb shell input tap 270 666 || true
-          sleep 6
-          adb exec-out screencap -p > shot-51-all-sections.png
-          adb shell input swipe 270 700 270 250 400 || true
-          sleep 3
-          adb exec-out screencap -p > shot-52-all-sections-scrolled.png
-
-          # probe11 وقف هنا: القايمة ٩ أقسام و«القصص» هو التاسع تحت آخر الشاشة.
-          # سكرول كمان، لقطة، وبعدها دوس على آخر صف.
-          adb shell input swipe 270 700 270 250 400 || true
-          sleep 3
-          adb exec-out screencap -p > shot-53-sections-bottom.png
-          adb shell input tap 270 560 || true
-          sleep 7
-          adb exec-out screencap -p > shot-54-stories.png
-          # جوّه القصص: دوس على أول كارت
-          adb shell input tap 270 430 || true
-          sleep 7
-          adb exec-out screencap -p > shot-55-story-open.png
-          # لو فتحت شاشة قصة: انزل لجوّه عشان الصور تبان كلها
-          for i in 1 2 3; do
-            adb shell input swipe 270 720 270 280 500 || true
-            sleep 2
-            adb exec-out screencap -p > "shot-5${i}-story-scroll.png"
           done
 
           dump_ui
