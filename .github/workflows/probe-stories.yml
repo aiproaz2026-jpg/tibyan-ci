@@ -105,21 +105,18 @@ jobs:
             adb exec-out screencap -p > "shot-1${i}-scroll.png"
           done
 
-          if ! tap_text 'القصص' shot-03-stories.png; then
-            tap_text 'المزيد' shot-03a-more.png || true
-            tap_text 'القصص' shot-03-stories.png || true
-          fi
-          sleep 4
-          adb exec-out screencap -p > shot-04-stories-list.png
-
-          for cand in 'قصة' 'الأمانة' 'نوح' 'اقرأ'; do
-            if tap_text "$cand" shot-05-story.png; then break; fi
-          done
-          sleep 4
-          adb exec-out screencap -p > shot-06-story-screen.png
+          # **الإحداثيات دي من لقطة حقيقية:** كارت «ركن الأطفال» (قصص · أذكار ·
+          # تحفيظ · ألعاب) عند y≈600 بعد ٣ سكرولات في الرئيسية.
+          adb shell input tap 270 600
+          sleep 5
+          adb exec-out screencap -p > shot-20-kids.png
+          # جرّب أول كارت قصة في الشبكة (٣ مواضع محتملة، وكل واحد بلقطة)
+          adb shell input tap 100 300; sleep 5; adb exec-out screencap -p > shot-21-tap100x300.png
+          adb shell input tap 270 300; sleep 5; adb exec-out screencap -p > shot-22-tap270x300.png
+          adb shell input tap 100 500; sleep 5; adb exec-out screencap -p > shot-23-tap100x500.png
           adb shell input swipe 270 700 270 300 700 || true
           sleep 3
-          adb exec-out screencap -p > shot-07-story-scrolled.png
+          adb exec-out screencap -p > shot-24-scrolled.png
 
           dump_ui
           cp ui.xml ui-final.xml 2>/dev/null || true
