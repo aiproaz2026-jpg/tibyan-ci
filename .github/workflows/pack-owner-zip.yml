@@ -1,0 +1,204 @@
+name: Pack the full source tree for the owner
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: 'Commit or branch in the private repo to pack'
+        required: true
+        default: 'prayer-fix'
+      public_host:
+        description: 'Set to "gofile-approved" ONLY after the owner has chosen gofile.io for this file'
+        required: false
+        default: ''
+permissions:
+  contents: read
+env:
+  PRIVATE_REPO: hazzaalblushi95/tibyan-app
+  GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+  SOURCE_REF: ${{ inputs.source_ref }}
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: setup-assets (source tree + every layer, unpacked)
+        uses: ./.github/actions/setup-assets
+        with:
+          source_ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          dest: src
+          include_signing: 'false'
+
+      - name: Record the exact commit
+        working-directory: src
+        run: |
+          set -euo pipefail
+          git -C . rev-parse HEAD 2>/dev/null || true
+          echo "--- source tree is not a git checkout; the sha comes from setup-assets:"
+          cat ../setup-assets-report.txt 2>/dev/null | head -20 || true
+          echo "SOURCE_REF_INPUT=${{ inputs.source_ref }}" | tee ../pack-source.txt
+          grep -iE "source_sha|commit|sha" ../setup-assets-report.txt 2>/dev/null | head -5 | tee -a ../pack-source.txt || true
+
+      - name: Add the CI scripts and the owner README
+        run: |
+          set -euo pipefail
+          mkdir -p src/.github-ci
+          cp -r .github/. src/.github-ci/
+          cat > src/README-OWNER.md <<'READMEEOF'
+          # تبيان — نسخة كاملة من الشجرة
+
+          الملف ده فيه **الكود وكل الأصول اللي البناء محتاجها**، مفكوكة جاهزة، مش محتاج تنزّل حاجة تانية.
+
+          ## إيه اللي جواه
+          - `lib/` — كود التطبيق (Dart).
+          - `android/` — إعدادات أندرويد والبناء.
+          - `packages/` — الحزم الداخلية اللي التطبيق بيعتمد عليها.
+          - `test/` · `integration_test/` · `test_driver/` — الاختبارات.
+          - `assets/` — **كل الأصول مفكوكة**: ٦٠٤ صفحة مصحف، الخطوط، الصور، الأصوات، بيانات الحديث والتفسير.
+          - `assets_override/` — ملفات بتتفضّل على الطبقات وقت البناء.
+          - `tool/` · `tools/` — سكربتات الفحص والبناء والتوليد.
+          - `docs/` — قواعد القبول وسجل الرخص.
+          - `.github-ci/` — سكربتات الـCI (الـworkflows و`setup-assets` والـaction بتاعها). الأصل مكانها في ريبو الـCI المنفصل.
+          - `pubspec.yaml` · `pubspec.lock` · `analysis_options.yaml`.
+
+          ## إزاي يتبني
+          1. نزّل Flutter **3.50.3** (stable) وJDK 17.
+          2. من جذر المجلد: `flutter pub get`
+          3. `flutter build apk --release --target-platform android-arm64`
+
+          الـAPK بيطلع في `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`.
+
+          ## ملاحظات
+          - التوقيع (الـkeystore) **مش موجود هنا** بقصد. البناء بيطلع APK غير موقّع للتجربة.
+          - الأصول في الشجرة الأصلية بتتبني من طبقات في release خاص؛ هنا **مفكوكة** فمفيش داعي لأي تنزيل.
+          - أي ملف بيبدأ بـ`_` أو في `_archive/` أو `patches/` هو أرشيف شغل قديم، مش جزء من البناء.
+          READMEEOF
+          echo "README-OWNER.md written: $(wc -l < src/README-OWNER.md) lines"
+
+      - name: Secret scan and exclusions
+        run: |
+          set -euo pipefail
+          cd src
+          echo "=== files that must not be packed ==="
+          find . -type f \( -iname '*keystore*' -o -iname '*.jks' -o -iname 'key.properties' -o -iname 'local.properties' -o -iname 'signing.tar.gz' -o -iname '*.pem' -o -iname '*.p12' -o -iname '.env' -o -iname '*.env' \) -print | tee /tmp/forbidden.txt
+          if [ -s /tmp/forbidden.txt ]; then
+            echo "::error::ملفات ممنوعة موجودة في الشجرة — لازم تتشال قبل الرفع"
+            cat /tmp/forbidden.txt
+            exit 1
+          fi
+          echo "=== private keys ==="
+          if grep -rIl --exclude-dir=.git --exclude-dir=build -e 'BEGIN RSA PRIVATE KEY' -e 'BEGIN PRIVATE KEY' -e 'BEGIN OPENSSH PRIVATE KEY' . ; then
+            echo "::error::مفتاح خاص موجود في الشجرة"
+            exit 1
+          fi
+          echo "=== github tokens ==="
+          if grep -rIl --exclude-dir=.git --exclude-dir=build -e 'ghp_' -e 'github_pat_' -e 'gho_' . ; then
+            echo "::error::توكن GitHub موجود في الشجرة"
+            exit 1
+          fi
+          echo "=== firebase client keys (client-side, needed to build; reported not removed) ==="
+          grep -rIl --exclude-dir=.git --exclude-dir=build -E 'AIza[0-9A-Za-z_-]{35}' . | tee /tmp/firebase_keys.txt || true
+          echo "firebase key files: $(wc -l < /tmp/firebase_keys.txt 2>/dev/null || echo 0)"
+          echo "SECRET SCAN: CLEAN (no keystore, no private key, no github token)"
+
+      - name: Inventory before packing
+        run: |
+          set -euo pipefail
+          cd src
+          python3 - <<'PY' | tee ../inventory.txt
+          import os
+          root='.'
+          exts_font=('.ttf','.otf','.TTF','.OTF')
+          fonts=[]; pages=[]; scripts=[]; total=0; bytop={}
+          for base,dirs,files in os.walk(root):
+              dirs[:] = [d for d in dirs if d not in ('.git','build','.dart_tool','__pycache__')]
+              for f in files:
+                  p=os.path.relpath(os.path.join(base,f), root)
+                  total+=1
+                  top=p.split(os.sep)[0]
+                  bytop[top]=bytop.get(top,0)+1
+                  if f.lower().endswith(('.ttf','.otf')): fonts.append(p)
+                  if p.startswith('assets/mushaf/pages/') and f.lower().endswith(('.png','.webp','.jpg')): pages.append(p)
+                  if p.endswith(('.py','.sh')) or '/.github-ci/' in p or p.startswith('tool/'): scripts.append(p)
+          print('TOTAL_FILES', total)
+          print('FONT_FILES', len(fonts))
+          print('MUSHAF_PAGES', len(pages))
+          print('SCRIPT_FILES', len(scripts))
+          print('TOP_LEVEL', ' '.join('%s=%d' % (k,v) for k,v in sorted(bytop.items())))
+          PY
+
+      - name: Build the zip
+        run: |
+          set -euo pipefail
+          cd src
+          NAME="tibyan-source-$(date -u +%Y%m%d)-${{ inputs.source_ref }}"
+          echo "ZIP_NAME=$NAME" >> "$GITHUB_ENV"
+          rm -rf ../out && mkdir -p ../out
+          zip -r -q -9 "../out/$NAME.zip" . \
+            -x '.git/*' -x '*/build/*' -x 'build/*' -x '*/.dart_tool/*' -x '*.log' \
+            -x '*/__pycache__/*' -x '*.pyc' -x '.git'
+          ls -l "../out/$NAME.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "zip bytes: $(stat -c%s ../out/$NAME.zip)"
+
+      - name: Verify the zip from the inside (bidirectional)
+        run: |
+          set -euo pipefail
+          cd src
+          NAME="$ZIP_NAME"
+          unzip -t "../out/$NAME.zip" > ../unzip-test.txt 2>&1 && echo "UNZIP_TEST OK" || { echo "::error::unzip -t failed"; cat ../unzip-test.txt; exit 1; }
+          unzip -Z1 "../out/$NAME.zip" | grep -v '/$' | sort > ../zip-list.txt
+          find . -type f ! -path './.git/*' ! -path '*/build/*' ! -path '*/__pycache__/*' ! -name '*.log' ! -name '*.pyc' | sed 's|^\./||' | sort > ../tree-list.txt
+          echo "files in zip : $(wc -l < ../zip-list.txt)"
+          echo "files in tree: $(wc -l < ../tree-list.txt)"
+          MISSING=$(comm -13 ../zip-list.txt ../tree-list.txt | head -20)
+          EXTRA=$(comm -23 ../zip-list.txt ../tree-list.txt | head -20)
+          echo "--- in tree but not in zip (first 20):"; echo "${MISSING:-none}"
+          echo "--- in zip but not in tree (first 20):"; echo "${EXTRA:-none}"
+          if [ -n "$MISSING" ] || [ -n "$EXTRA" ]; then echo "::error::الجرد في الاتجاهين مش متساوي"; exit 1; fi
+          echo "BIDIRECTIONAL INVENTORY: EQUAL"
+          echo "=== counts from inside the zip ==="
+          unzip -Z1 "../out/$NAME.zip" | grep -icE '\.(ttf|otf)$' | xargs echo "font files in zip:"
+          unzip -Z1 "../out/$NAME.zip" | grep -E '^assets/mushaf/pages/' | grep -icE '\.(png|webp|jpg)$' | xargs echo "mushaf pages in zip:"
+          unzip -Z1 "../out/$NAME.zip" | grep -cE '^tool/|\.py$|\.sh$|^\.github-ci/' | xargs echo "scripts in zip:"
+          unzip -Z1 "../out/$NAME.zip" | grep -c '^lib/' | xargs echo "lib files:"
+          unzip -Z1 "../out/$NAME.zip" | grep -c '^packages/' | xargs echo "packages files:"
+
+      - name: Upload the zip as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tibyan-source-zip
+          path: out/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload to gofile (only when the owner has approved that host)
+        if: ${{ inputs.public_host == 'gofile-approved' }}
+        run: |
+          set -euo pipefail
+          NAME="$ZIP_NAME"
+          S=$(curl -s --max-time 30 https://api.gofile.io/servers | python3 -c "import json,sys;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "gofile server: $S"
+          RESP=$(curl -s --max-time 1800 -F "file=@out/$NAME.zip" "https://$S.gofile.io/contents/uploadfile")
+          echo "$RESP" > gofile.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open('gofile.json'))
+          assert d.get('status')=='ok', d
+          data=d['data']
+          print('GOFILE_LINK', data.get('downloadPage'))
+          print('GOFILE_FILE', data.get('fileName'), data.get('md5'))
+          open('gofile-link.txt','w').write(data.get('downloadPage',''))
+          PY
+          cat gofile-link.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the link opens (when uploaded)
+        if: ${{ inputs.public_host == 'gofile-approved' }}
+        run: |
+          set -euo pipefail
+          LINK=$(cat gofile-link.txt)
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 60 "$LINK")
+          echo "link http status: $CODE"
+          test "$CODE" = "200" || { echo "::error::اللينك مش بيفتح ($CODE)"; exit 1; }
+          echo "LINK OK: $LINK"
